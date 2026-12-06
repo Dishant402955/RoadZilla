@@ -19,6 +19,7 @@ class RouteRiskAnalysisTests(SimpleTestCase):
         }
         summary = summarize_route_risk(route)
         self.assertEqual(summary["severeRiskMiles"], 15.0)
+        self.assertEqual(summary["highRiskMiles"], 15.0)
         self.assertEqual(summary["highOrWorseRiskMiles"], 30.0)
         self.assertEqual(summary["unknownRiskMiles"], 0.0)
         self.assertTrue(summary["weatherCoverageComplete"])
@@ -47,3 +48,50 @@ class RouteRiskAnalysisTests(SimpleTestCase):
         result = rank_routes(routes)
         self.assertIsNone(result["recommendedRouteId"])
         self.assertEqual(result["rankingStatus"], "incomplete_weather")
+
+    def test_cargo_over_30k_makes_45_to_54_mph_wind_no_travel(self):
+        route = {"distanceMiles": 10, "checkpoints": [checkpoint(10, "Severe")]}
+        route["checkpoints"][0]["windGustMph"] = 50
+        summary = summarize_route_risk(route, 30_001)
+        self.assertEqual(route["checkpoints"][0]["weatherRisk"], "Severe")
+        self.assertEqual(route["checkpoints"][0]["risk"], "No Travel")
+        self.assertEqual(summary["noTravelMiles"], 10.0)
+
+    def test_cargo_over_40k_makes_35_to_44_mph_wind_severe(self):
+        route = {"distanceMiles": 10, "checkpoints": [checkpoint(10, "High")]}
+        route["checkpoints"][0]["windGustMph"] = 40
+        summary = summarize_route_risk(route, 40_001)
+        self.assertEqual(route["checkpoints"][0]["risk"], "Severe")
+        self.assertEqual(summary["severeRiskMiles"], 10.0)
+
+    def test_cargo_thresholds_are_strict_and_wind_55_is_no_travel_for_any_load(self):
+        route = {"distanceMiles": 10, "checkpoints": [checkpoint(10, "Severe")]}
+        route["checkpoints"][0]["windGustMph"] = 50
+        summarize_route_risk(route, 30_000)
+        self.assertEqual(route["checkpoints"][0]["risk"], "Severe")
+        route2 = {"distanceMiles": 10, "checkpoints": [checkpoint(10, "No Travel")]}
+        route2["checkpoints"][0]["windGustMph"] = 55
+        summarize_route_risk(route2, 0)
+        self.assertEqual(route2["checkpoints"][0]["risk"], "No Travel")
+
+    def test_cargo_rules_do_not_modify_rain_only_risk(self):
+        route = {"distanceMiles": 10, "checkpoints": [checkpoint(10, "High")]}
+        route["checkpoints"][0]["rainInPerHour"] = 0.4
+        summarize_route_risk(route, 75_000)
+        self.assertEqual(route["checkpoints"][0]["risk"], "High")
+        self.assertEqual(route["checkpoints"][0]["cargoRiskAdjustment"], 0)
+
+    def test_high_weather_risk_plus_cargo_rule_reaches_no_travel(self):
+        route = {"distanceMiles": 10, "checkpoints": [checkpoint(10, "High")]}
+        route["checkpoints"][0]["windGustMph"] = 48
+        summary = summarize_route_risk(route, 50_000)
+        self.assertEqual(route["checkpoints"][0]["risk"], "No Travel")
+        self.assertEqual(summary["noTravelMiles"], 10.0)
+
+    def test_ranking_uses_high_category_miles_after_severe_miles_tie(self):
+        routes = [
+            {"id": "more-high", "distanceMiles": 20, "durationSeconds": 80, "checkpoints": [checkpoint(10, "Severe"), checkpoint(20, "High")]},
+            {"id": "less-high", "distanceMiles": 20, "durationSeconds": 120, "checkpoints": [checkpoint(10, "Severe"), checkpoint(20, "Moderate")]},
+        ]
+        result = rank_routes(routes)
+        self.assertEqual(result["rankingOrder"], ["less-high", "more-high"])

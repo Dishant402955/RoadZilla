@@ -86,13 +86,13 @@ def route_request(request):
         return Response({"error": str(exc)}, status=502)
     weather = enrich_route_weather(result.get("routes", []), departure, checkpoint_miles)
     result["weather"] = weather
-    result["routeAnalysis"] = rank_routes(result.get("routes", []))
+    result["routeAnalysis"] = rank_routes(result.get("routes", []), cargo_weight)
     if weather.get("status") != "available":
         result.setdefault("warnings", []).append(
-            "Weather data is partial or unavailable at some route checkpoints. Checkpoint weather is matched to estimated arrival time and is not a road-condition observation. Route ranking and mileage summaries are weather-only; cargo-specific adjustments are not implemented yet."
+            "Weather data is partial or unavailable at some route checkpoints. Checkpoint weather is matched to estimated arrival time and is not a road-condition observation. Risk summaries and ranking use a transparent prototype cargo-weight/wind heuristic; they are not a safety model."
         )
     else:
         result.setdefault("warnings", []).append(
-            "Checkpoint weather is from Open-Meteo and matched to estimated arrival time; it is forecast guidance, not a road-condition observation. Route ranking and mileage summaries are weather-only; cargo-specific adjustments are not implemented yet."
+            "Checkpoint weather is from Open-Meteo and matched to estimated arrival time; it is forecast guidance, not a road-condition observation. Risk summaries and ranking use a transparent prototype cargo-weight/wind heuristic; they are not a safety model."
         )
     return Response(result)

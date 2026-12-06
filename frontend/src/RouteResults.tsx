@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { GeocodedLocation } from "./geocoding";
-import { fetchTruckRoutes, type RoutedPath, type WeatherCheckpoint } from "./routeApi";
+import { fetchTruckRoutes, type RoutedPath, type RouteRiskSummary, type WeatherCheckpoint } from "./routeApi";
 import {
   Map as MapLibreMap,
   NavigationControl,
@@ -42,6 +42,8 @@ type Route = {
   checkpoints: Checkpoint[];
   coordinates: [number, number][];
   notices: unknown[];
+  riskSummary?: RouteRiskSummary;
+  riskRank?: number;
 };
 const colors: Record<Risk, string> = {
   Low: "#39845b",
@@ -72,6 +74,8 @@ function normalizeRoutes(paths: RoutedPath[]): Route[] {
       coordinates,
       notices: path.notices ?? [],
       checkpoints: path.checkpoints ?? [],
+      riskSummary: path.riskSummary,
+      riskRank: path.riskRank,
     };
   });
 }
@@ -157,8 +161,14 @@ function MapView({
     const showPopup = (cp: Checkpoint, point: { x: number; y: number }) => {
       const riskLabel = cp.risk ? `${cp.risk} risk` : "Weather unavailable";
       const arrivalLabel = new Date(cp.arrivalTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+      const cargoAdjustment = cp.cargoRiskAdjustment
+        ? `<span>Cargo adjustment <b>+${cp.cargoRiskAdjustment} risk level${cp.cargoRiskAdjustment === 1 ? "" : "s"}</b></span>`
+        : "";
+      const weatherRiskLabel = cp.weatherRisk && cp.weatherRisk !== cp.risk
+        ? `<span>Weather-only risk <b>${cp.weatherRisk}</b></span>`
+        : "";
       const weatherDetails = cp.weatherAvailable
-        ? `<div class="checkpoint-popup-weather"><span>${cp.weatherDescription}</span><span>Temp <b>${cp.temperatureF == null ? "—" : Math.round(cp.temperatureF) + "°F"}</b></span><span>Wind/gust <b>${cp.windMph == null ? "—" : cp.windMph.toFixed(1)} / ${cp.windGustMph == null ? "—" : cp.windGustMph.toFixed(1)} mph</b></span><span>Rain <b>${cp.rainInPerHour == null ? "—" : cp.rainInPerHour.toFixed(2)} in/hr</b></span><span>Snow <b>${cp.snowInPerHour == null ? "—" : cp.snowInPerHour.toFixed(2)} in/hr</b></span><span>Precip. chance <b>${cp.precipitationProbability == null ? "—" : Math.round(cp.precipitationProbability) + "%"}</b></span></div>`
+        ? `<div class="checkpoint-popup-weather"><span>${cp.weatherDescription}</span>${weatherRiskLabel}${cargoAdjustment}<span>Temp <b>${cp.temperatureF == null ? "—" : Math.round(cp.temperatureF) + "°F"}</b></span><span>Wind/gust <b>${cp.windMph == null ? "—" : cp.windMph.toFixed(1)} / ${cp.windGustMph == null ? "—" : cp.windGustMph.toFixed(1)} mph</b></span><span>Rain <b>${cp.rainInPerHour == null ? "—" : cp.rainInPerHour.toFixed(2)} in/hr</b></span><span>Snow <b>${cp.snowInPerHour == null ? "—" : cp.snowInPerHour.toFixed(2)} in/hr</b></span><span>Precip. chance <b>${cp.precipitationProbability == null ? "—" : Math.round(cp.precipitationProbability) + "%"}</b></span></div>`
         : `<div class="checkpoint-popup-note">${cp.weatherError ?? "Forecast unavailable for this arrival time."}</div>`;
       popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${cp.risk ? colors[cp.risk] : "#888888"}"></span><strong>${riskLabel}</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-note">Estimated arrival ${arrivalLabel} · ${cp.weatherSource ?? "No weather source"}</div>${weatherDetails}`;
       popup.hidden = false;
@@ -421,6 +431,8 @@ export default function RouteResults({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
+  const [recommendedRouteId, setRecommendedRouteId] = useState<string | null>(null);
+  const [rankingStatus, setRankingStatus] = useState("incomplete_weather");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -428,7 +440,9 @@ export default function RouteResults({
       .then((response) => {
         const normalized = normalizeRoutes(response.routes);
         setRoutes(normalized);
-        setSelected(normalized[0]?.id ?? "route1");
+        setSelected(response.routeAnalysis?.recommendedRouteId ?? normalized[0]?.id ?? "route1");
+        setRecommendedRouteId(response.routeAnalysis?.recommendedRouteId ?? null);
+        setRankingStatus(response.routeAnalysis?.rankingStatus ?? "incomplete_weather");
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) {
@@ -534,6 +548,22 @@ export default function RouteResults({
           </div>
         </div>
       </section>
+      <Alert
+        className="route-risk-advisory"
+        type="info"
+        showIcon
+        title="Prototype risk scoring"
+        description={`Cargo rules: wind ≥55 mph is No Travel for any load; 45–54 mph is No Travel above 30,000 lb; 35–44 mph is Severe above 40,000 lb. Route ranking prioritizes Severe miles, High-or-worse miles, average risk, then drive time. This is a prototype screening heuristic, not a safety model.`}
+      />
+      {rankingStatus === "incomplete_weather" && (
+        <Alert
+          className="route-risk-advisory"
+          type="warning"
+          showIcon
+          title="Route recommendation unavailable"
+          description="At least one route has missing checkpoint weather. Unknown miles are not treated as low risk, so the prototype avoids selecting a recommended route from incomplete data."
+        />
+      )}
       <div className="results-layout">
         <section className="route-list">
           <div className="route-list-header">
@@ -557,7 +587,11 @@ export default function RouteResults({
                   style={{ background: routeColors[route.id] ?? "#245c9b" }}
                 />
                 <div className="route-option-name">
-                  <Text strong>{route.name}</Text>
+                  <div className="route-option-title-line">
+                    <Text strong>{route.name}</Text>
+                    {route.id === recommendedRouteId && <Tag color="green">Recommended</Tag>}
+                    {route.riskRank != null && <Tag>Risk rank #{route.riskRank}</Tag>}
+                  </div>
                   <Text type="secondary">{route.description}</Text>
                 </div>
               </div>
@@ -583,7 +617,11 @@ export default function RouteResults({
               </div>
               <div className="route-risk-summary">
                 <span>{route.checkpoints.filter((cp) => cp.weatherAvailable).length}/{route.checkpoints.length} forecasts</span>
-                <span>{route.checkpoints.filter((cp) => cp.risk === "No Travel").length} No Travel</span>
+                <span>{route.riskSummary ? `${route.riskSummary.severeRiskMiles.toLocaleString()} mi Severe+` : "Risk summary unavailable"}</span>
+                <span>{route.riskSummary ? `${route.riskSummary.highRiskMiles.toLocaleString()} mi High` : ""}</span>
+                <span>{route.riskSummary ? `${route.riskSummary.noTravelMiles.toLocaleString()} mi No Travel` : ""}</span>
+                <span>{route.riskSummary ? `Avg risk ${route.riskSummary.averageRiskScore ?? "—"}/4` : ""}</span>
+                <span>{route.riskSummary ? `${route.riskSummary.unknownRiskMiles.toLocaleString()} mi unknown` : ""}</span>
               </div>
             </Card>
           ))}
@@ -596,7 +634,10 @@ export default function RouteResults({
                 S = start · F = finish · arrows show direction · click checkpoints
               </Text>
             </div>
-            <Tag color="blue">{active.name}</Tag>
+            <div className="map-route-tags">
+              {active.id === recommendedRouteId && <Tag color="green">Recommended</Tag>}
+              <Tag color="blue">{active.name}</Tag>
+            </div>
           </div>
           <MapView
             routes={routes}
@@ -616,6 +657,14 @@ export default function RouteResults({
             <div>
               <Text type="secondary">Checkpoints</Text>
               <Text strong>{active.checkpoints.length}</Text>
+            </div>
+            <div>
+              <Text type="secondary">High+ / Severe+ miles</Text>
+              <Text strong>{active.riskSummary ? `${active.riskSummary.highOrWorseRiskMiles} / ${active.riskSummary.severeRiskMiles} mi` : "Unavailable"}</Text>
+            </div>
+            <div>
+              <Text type="secondary">No Travel miles</Text>
+              <Text strong>{active.riskSummary ? `${active.riskSummary.noTravelMiles} mi` : "Unavailable"}</Text>
             </div>
           </div>
           <div className="map-legend">

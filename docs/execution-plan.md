@@ -72,9 +72,9 @@ Add:
 - Error handling (implemented)
 - Weather unit normalization (implemented)
 
-**Current status:** Geoapify heavy-truck routes, geometry, distance, drive time, checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. The backend seeks exactly three distinct paths and errors rather than duplicating paths. Weather-only risk-mile summaries and route ranking are implemented and unit-tested. Cargo-specific risk adjustments, frontend display of risk summaries/recommendation, weather caching, and remaining prototype UI/QA are pending. This is a prototype; on-road or production validation is out of scope.
+**Current status:** Geoapify heavy-truck routes, geometry, distance, drive time, checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. The backend seeks exactly three distinct paths and errors rather than duplicating paths. Cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and frontend risk summaries/recommendation are implemented and unit-tested. Weather caching, heatmap, forecast slider, saved trips, and remaining prototype UI/QA are pending. No on-road or production validation is planned for this prototype.
 
-**Completion criteria:** The local prototype returns route alternatives with forecast-backed checkpoints, weather-only risk summaries, and a recommendation when all route weather is available.
+**Completion criteria:** The local prototype returns route alternatives with forecast-backed checkpoints, cargo-adjusted risk summaries, and a recommendation when all route weather is available.
 
 ## Phase 5: Frontend and Backend Integration
 

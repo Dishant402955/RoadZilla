@@ -13,7 +13,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Verify the production build and lint.
 - [x] Commit and push the frontend bootstrap.
 
-**Completed:** Frontend scaffold and initial trip-planning form are implemented. The form currently validates and displays a local confirmation; route generation and weather analysis are not implemented yet.
+**Completed:** Frontend trip form, route results, map, checkpoint details, and API-backed weather/risk results are implemented. Remaining interface work is listed in the later phases.
 
 ### Trip form
 
@@ -78,12 +78,12 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Generate checkpoints at selected intervals along route geometry
 - [x] Estimate truck ETA at each checkpoint proportionally by route duration/distance
 - [x] Classify wind, rain, and snow weather risk
-- [ ] Apply load-specific risk rules (cargo weight is currently collected; adjustment policy still needs definition)
-- [x] Calculate weather-only risk miles and route summaries
-- [x] Rank routes by Severe miles, High-or-worse miles, average weather risk, then drive time
+- [x] Apply documented payload/wind load rules (55+ mph No Travel; 45–54 mph No Travel above 30k lb; 35–44 mph Severe above 40k lb)
+- [x] Calculate cargo-adjusted risk miles and route summaries
+- [x] Rank routes by Severe/No Travel miles, High-category miles, average adjusted risk, then drive time
 - [x] Add unit tests for weather threshold boundaries
-- [ ] Add unit tests for load rules
-- [x] Add unit tests for weather-only route ranking and unknown-weather handling
+- [x] Add unit tests for load rules
+- [x] Add unit tests for cargo-adjusted route ranking and unknown-weather handling
 
 ## Phase 4: External API Integration
 
@@ -114,7 +114,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Test API request and response validation
 - [x] Test provider configuration, timeout, authentication, and rate-limit failures
 - [ ] Test trips with many checkpoints
-- [x] Unit-test weather-only route recommendation ordering
+- [x] Unit-test cargo-adjusted route recommendation ordering
 - [ ] Verify risk summary and recommendation display in browser
 - [ ] Check map rendering performance
 - [ ] Check browser persistence
@@ -244,9 +244,10 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 ### Next implementation milestone
 
-1. Implement cargo-specific risk adjustments, risk-mile summaries, route ranking, and recommendation with unit tests.
-2. Add weather caching and test large checkpoint batches / forecast-window edges.
-3. Complete browser visual QA for weather popups, unavailable forecasts, and No Travel markers.
-4. Add end-to-end checks before treating route risk recommendations as data-backed.
+1. Add weather caching and test large checkpoint batches / forecast-window edges.
+2. Complete local browser visual QA for weather popups, unavailable forecasts, risk-mile summaries, recommendation badges, and No Travel markers.
+3. Implement the weather heatmap and 0–48-hour forecast slider.
+4. Add recent-trip save/reopen with IndexedDB and test empty/storage-error states.
+5. Finish local prototype QA, documentation, and demo walkthrough. On-road/production validation is out of scope.
 
 Current map visuals are still prototype data. Do not use them for real-world dispatch or safety decisions.

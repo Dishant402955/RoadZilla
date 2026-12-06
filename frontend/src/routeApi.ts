@@ -1,5 +1,28 @@
 import type { TripValues } from "./RouteResults";
 
+export type RouteRiskSummary = {
+  severeRiskMiles: number;
+  highRiskMiles: number;
+  highOrWorseRiskMiles: number;
+  moderateRiskMiles: number;
+  lowRiskMiles: number;
+  noTravelMiles: number;
+  unknownRiskMiles: number;
+  averageRiskScore: number | null;
+  weatherCoverageComplete: boolean;
+  cargoWeightLb: number;
+  riskBasis: string;
+};
+
+export type RouteAnalysis = {
+  recommendedRouteId: string | null;
+  rankingStatus: "incomplete_weather" | "cargo_adjusted_weather_heuristic" | string;
+  cargoWeightLb: number;
+  rankingOrder: string[];
+  rankingCriteria?: string[];
+  cargoAdjustmentPolicy?: string;
+};
+
 export type RoutedPath = {
   id: string;
   name: string;
@@ -9,6 +32,8 @@ export type RoutedPath = {
   coordinates: [number, number][];
   notices: unknown[];
   checkpoints: WeatherCheckpoint[];
+  riskSummary?: RouteRiskSummary;
+  riskRank?: number;
 };
 
 export type WeatherCheckpoint = {
@@ -27,6 +52,8 @@ export type WeatherCheckpoint = {
   precipitationProbability: number | null;
   weatherCode: number | null;
   risk: "Low" | "Moderate" | "High" | "Severe" | "No Travel" | null;
+  weatherRisk?: "Low" | "Moderate" | "High" | "Severe" | "No Travel" | null;
+  cargoRiskAdjustment?: number;
   weatherError: string | null;
 };
 
@@ -40,6 +67,7 @@ export type RouteResponse = {
     heightM: number;
   };
   routes: RoutedPath[];
+  routeAnalysis?: RouteAnalysis;
   warnings: string[];
 };
 

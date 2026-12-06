@@ -12,18 +12,18 @@ Enter the trip details:
 
 The frontend provides live place autocomplete and geocodes origin/destination with the Open-Meteo Geocoding API. Selecting a suggestion retains its coordinates and places the trip on the map; manually entered places are geocoded on submit. Route geometry, route distance, and drive time come from Geoapify Routing API using its fixed `heavy_truck` profile through a server-side Django endpoint. The backend requests balanced, short, fewer-maneuvers, toll-avoiding, ferry-avoiding, and highway-avoiding routes. It deduplicates paths using sampled geometry and, if needed, makes bounded road-segment-avoidance attempts to find exactly three distinct alternatives. If the provider/network cannot supply three genuinely different routes, the request returns a clear error rather than showing duplicates. The backend generates checkpoints along the returned road geometry, estimates arrival time by distributing route duration proportionally by distance, and requests hourly Open-Meteo weather at each checkpoint. Wind, gusts, rain, snowfall, temperature, precipitation probability, weather code, and threshold-based weather risk are returned with the route. Weather requests are batched by up to 25 coordinates. Forecasts are available up to 16 days ahead; past departures use Open-Meteo's archived forecast service where available (coverage from 2022). Missing/out-of-window weather is explicitly marked unavailable rather than treated as safe.
 
-The weather-only risk screen classifies conditions into Low, Moderate, High, Severe, and No Travel using the thresholds below. It uses forecast wind gusts when available, otherwise sustained wind, plus hourly rain and snowfall. Cargo-specific risk adjustments, risk-mile summaries, route ranking, and route recommendations are not implemented yet.
+The checkpoint risk screen classifies weather into Low, Moderate, High, Severe, and No Travel using the thresholds below. It uses forecast wind gusts when available, otherwise sustained wind, plus hourly rain and snowfall. The route-risk engine applies the documented payload/wind rules, calculates risk miles, and ranks routes when all three routes have complete checkpoint weather. Missing weather is unknown, never Low.
 
-Once forecast data and the risk engine are connected, RoadZilla will compare routes using these priorities, in order:
+RoadZilla compares routes using these priorities, in order:
 
-1. Fewest Severe-risk miles
-2. Fewest High-risk miles
+1. Fewest Severe-or-No-Travel miles
+2. Fewest High-risk miles (High category only, after Severe/No Travel miles)
 3. Lowest average risk
 4. Shortest travel time
 
 ## What the driver can see
 
-The route-results screen shows Geoapify truck-route alternatives, distance and drive time, and Open-Meteo hourly weather at route checkpoints matched to estimated arrival times. Checkpoint popups show weather values, forecast source, and weather-only risk. Forecast-backed route comparison/ranking, cargo-specific risk adjustments, risk-mile summaries, recommendation, heatmap, and the 0–48-hour forecast slider are still planned.
+The route-results screen shows Geoapify truck-route alternatives, distance and drive time, Open-Meteo hourly weather, checkpoint risk, risk-mile summaries, route ranking, and the recommended route when forecast coverage is complete. Checkpoint popups show weather risk and any cargo-rule adjustment. The weather heatmap and 0–48-hour forecast slider remain planned.
 
 RoadZilla is a student prototype for route comparison, not dispatch software or certified truck navigation. Forecasts are not observations of road conditions, checkpoint ETAs are proportional estimates, and weather risk thresholds are screening logic rather than official closure guidance. Verify official advisories and vehicle restrictions before driving.
 
@@ -37,9 +37,14 @@ RoadZilla is a student prototype for route comparison, not dispatch software or 
 
 ## Load-based risk rules
 
+These documented prototype rules adjust the checkpoint risk using cargo payload weight (not gross truck weight):
+
 - Wind speed of 55 mph or higher means No Travel for any load.
-- Wind speed of 45–54 mph means No Travel when the load is greater than 30,000 lb.
-- Wind speed of 35–44 mph means Severe risk when the load is greater than 40,000 lb.
+- Wind speed of 45–54 mph means No Travel when cargo is greater than 30,000 lb.
+- Wind speed of 35–44 mph means Severe risk when cargo is greater than 40,000 lb.
+- The wind value is gust speed when available, otherwise sustained wind. The stricter of weather risk and load-adjusted risk is used.
+
+Risk miles are estimated by assigning each checkpoint risk to the segment since the previous checkpoint. Severe-risk mileage includes Severe and No Travel segments; No Travel miles are also reported separately. Unknown forecast segments are reported separately and prevent route recommendation. Ranking prioritizes fewest Severe-or-No-Travel miles, fewest High-category miles, lowest average risk score, then shortest drive time. These are transparent prototype screening rules, not validated safety guidance.
 
 ## Technology
 
@@ -97,8 +102,8 @@ The backend requests three route preferences (`balanced`, `short`, `less_maneuve
 
 ## Current prototype status
 
-- Implemented: trip form, Geoapify heavy-truck route alternatives and geometry, provider distance/drive time, MapLibre route overlay, start/finish markers, direction arrows, selectable route cards, backend checkpoint generation and proportional ETA, batched Open-Meteo hourly weather, and weather-only checkpoint risk thresholds.
+- Implemented: trip form, Geoapify heavy-truck route alternatives and geometry, provider distance/drive time, MapLibre route overlay, start/finish markers, direction arrows, selectable route cards, backend checkpoint generation and proportional ETA, batched Open-Meteo hourly weather, cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and recommendation when forecast coverage is complete.
 - Implemented: origin/destination geocoding with Open-Meteo, coordinate-based map placement, and location-search error/loading states.
 - Implemented: Django route endpoint with server-side Geoapify API key, fixed heavy-truck profile, route alternatives, response validation, and provider error handling.
-- Not implemented yet: cargo-specific risk adjustments, risk-mile summaries, route ranking/recommendation, weather heatmap, forecast timeline, weather caching, and saved trip history.
+- Not implemented yet: weather heatmap, forecast timeline, weather caching, and saved trip history.
 - Live Geoapify routing requires `GEOAPIFY_API_KEY` in `backend/.env`. Open-Meteo forecast endpoints currently require no API key for this prototype. See [the implementation checklist](docs/implementation-checklist.md) and [execution plan](docs/execution-plan.md).
