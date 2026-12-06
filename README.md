@@ -49,6 +49,22 @@ The goal is to make it easier for truck drivers to compare routes and understand
 
 The application is planned as a React frontend and Django backend, with third-party services used for routing, geocoding, and weather data.
 
+## Frontend Setup
+
+The React frontend is located in `frontend/` and uses Vite, TypeScript, Tailwind CSS, MapLibre GL JS, and Dexie for browser-side trip history.
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+To verify a production build:
+
+```bash
+npm run build
+```
+
 ## Technical Documentation
 
 - [System Architecture](docs/architecture.md)
