@@ -62,6 +62,46 @@ def _route_coordinates(feature: dict[str, Any]) -> list[list[float]]:
     return normalized
 
 
+def _haversine_meters(a: list[float], b: list[float]) -> float:
+    radius = 6_371_000.0
+    lat1, lat2 = math.radians(a[1]), math.radians(b[1])
+    dlat = lat2 - lat1
+    dlon = math.radians(b[0] - a[0])
+    value = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return radius * 2 * math.atan2(math.sqrt(value), math.sqrt(max(0.0, 1.0 - value)))
+
+
+def _resample_route(coordinates: list[list[float]], samples: int = 32) -> list[list[float]]:
+    cumulative = [0.0]
+    for index in range(1, len(coordinates)):
+        cumulative.append(cumulative[-1] + _haversine_meters(coordinates[index - 1], coordinates[index]))
+    total = cumulative[-1]
+    if total <= 0:
+        return [coordinates[0]] * samples
+    result = []
+    segment = 1
+    for sample in range(samples):
+        target = total * sample / (samples - 1)
+        while segment < len(cumulative) - 1 and cumulative[segment] < target:
+            segment += 1
+        start_distance, end_distance = cumulative[segment - 1], cumulative[segment]
+        ratio = 0.0 if end_distance <= start_distance else (target - start_distance) / (end_distance - start_distance)
+        start, end = coordinates[segment - 1], coordinates[segment]
+        result.append([start[0] + (end[0] - start[0]) * ratio, start[1] + (end[1] - start[1]) * ratio])
+    return result
+
+
+def _routes_are_same_path(candidate: dict[str, Any], existing: dict[str, Any]) -> bool:
+    # Compare equally spaced samples so provider vertex density changes do not
+    # make the same road look like a new alternative.
+    a = _resample_route(candidate["coordinates"])
+    b = _resample_route(existing["coordinates"])
+    distances = [_haversine_meters(point_a, point_b) for point_a, point_b in zip(a, b)]
+    average_deviation = sum(distances) / len(distances)
+    maximum_deviation = max(distances)
+    return average_deviation < 1_000 and maximum_deviation < 5_000
+
+
 def normalize_geoapify_response(payload: dict[str, Any], route_type: str) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Geoapify response must be a JSON object")
@@ -171,15 +211,10 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
 
     errors = [error for _, error in strategy_results.values() if error is not None]
     routes: list[dict[str, Any]] = []
-    seen_geometries: set[tuple[tuple[float, float], ...]] = set()
 
     def add_unique(route: dict[str, Any] | None) -> bool:
-        if route is None:
+        if route is None or any(_routes_are_same_path(route, existing) for existing in routes):
             return False
-        geometry_key = tuple((round(point[0], 4), round(point[1], 4)) for point in route["coordinates"])
-        if geometry_key in seen_geometries:
-            return False
-        seen_geometries.add(geometry_key)
         routes.append(route)
         return True
 
@@ -189,14 +224,15 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
             continue
         add_unique(route)
 
-    if len(routes) < TARGET_ROUTE_COUNT:
+    # Keep probing alternate road segments until three genuinely different
+    # paths are found or the bounded provider-attempt budget is exhausted.
+    attempts_used = 0
+    attempted_points: set[tuple[float, float]] = set()
+    while len(routes) < TARGET_ROUTE_COUNT and attempts_used < MAX_LOCATION_ALTERNATIVES:
         avoid_points: list[list[float]] = []
-        # Sample multiple points along each distinct candidate. A location avoid
-        # is a road-network barrier, so each request can discover a different
-        # detour where the network has a viable alternative.
         for route in routes:
             coords = route["coordinates"]
-            for fraction in (0.2, 0.4, 0.6, 0.8):
+            for fraction in (0.15, 0.35, 0.55, 0.75, 0.9):
                 position = fraction * (len(coords) - 1)
                 lower = int(math.floor(position))
                 upper = int(math.ceil(position))
@@ -205,27 +241,26 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
                     coords[lower][0] + (coords[upper][0] - coords[lower][0]) * blend,
                     coords[lower][1] + (coords[upper][1] - coords[lower][1]) * blend,
                 ]
-                if tuple(round(value, 5) for value in point) not in {
-                    tuple(round(value, 5) for value in existing) for existing in avoid_points
-                }:
+                key = (round(point[0], 5), round(point[1], 5))
+                if key not in attempted_points:
+                    attempted_points.add(key)
                     avoid_points.append(point)
-        avoid_points = avoid_points[:MAX_LOCATION_ALTERNATIVES]
-        if avoid_points:
-            with ThreadPoolExecutor(max_workers=min(6, len(avoid_points))) as executor:
-                futures = {executor.submit(fetch_strategy, f"location_alternative_{i + 1}", point): point
-                           for i, point in enumerate(avoid_points)}
-                for future in as_completed(futures):
-                    route_type, route, error = future.result()
-                    if error is not None:
-                        errors.append(error)
-                    if route is not None:
-                        route["name"] = "Road-avoidance alternative"
-                        route["description"] = "Geoapify heavy-truck route · road-segment avoidance alternative"
-                        add_unique(route)
-                    if len(routes) >= TARGET_ROUTE_COUNT:
-                        # Other futures are already running; drain them safely but
-                        # don't add extra results beyond the three displayed.
-                        continue
+        remaining = MAX_LOCATION_ALTERNATIVES - attempts_used
+        avoid_points = avoid_points[:remaining]
+        if not avoid_points:
+            break
+        attempts_used += len(avoid_points)
+        with ThreadPoolExecutor(max_workers=min(6, len(avoid_points))) as executor:
+            futures = {executor.submit(fetch_strategy, f"location_alternative_{attempts_used - len(avoid_points) + i + 1}", point): point
+                       for i, point in enumerate(avoid_points)}
+            for future in as_completed(futures):
+                route_type, route, error = future.result()
+                if error is not None:
+                    errors.append(error)
+                if route is not None:
+                    route["name"] = "Road-avoidance alternative"
+                    route["description"] = "Geoapify heavy-truck route · road-segment avoidance alternative"
+                    add_unique(route)
 
     routes = routes[:TARGET_ROUTE_COUNT]
     for index, route in enumerate(routes, start=1):

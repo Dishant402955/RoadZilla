@@ -39,7 +39,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 ### Route results and map
 
 - [x] Create mock trip and route data (clearly labeled illustrative)
-- [x] Show the route options returned by the provider (up to three; fewer may be returned)
+- [x] Return exactly three distinct route alternatives or a clear error if three viable paths cannot be found
 - [x] Build the interactive MapLibre map
 - [x] Draw route alternatives and highlight the selected route
 - [x] Add risk-colored checkpoint markers and compact detail popup
@@ -93,7 +93,8 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Batch up to 25 checkpoint locations per request
 - [ ] Add weather caching
 - [x] Add route request timeouts, provider error handling, and distance/time unit normalization
-- [ ] Verify three useful route alternatives can be returned for demo trips
+- [x] Add bounded route diversity strategies and road-segment avoidance to seek exactly three distinct paths; verify with tests
+- [ ] Validate three useful route alternatives on several real demo trips (provider/network dependent)
 
 ## Phase 5: Frontend and Backend Integration
 

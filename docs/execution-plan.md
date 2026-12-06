@@ -43,7 +43,7 @@ Tasks:
 
 **Current status:** Django backend and validated Geoapify heavy-truck route endpoint are implemented. Forecast analysis remains pending.
 
-**Completion criteria:** The backend returns normalized route alternatives and, after weather integration, structured forecast-backed route analysis.
+**Completion criteria:** The backend returns exactly three distinct normalized route alternatives when available (otherwise a clear error) and structured forecast-backed route analysis.
 
 ## Phase 3: Core Algorithms
 
@@ -72,7 +72,7 @@ Add:
 - Error handling (implemented)
 - Weather unit normalization (implemented)
 
-**Current status:** Geoapify heavy-truck routes, geometry, distance, and drive time are integrated. Backend checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. Cargo-specific risk adjustments, risk-mile summaries, route ranking, recommendation, and caching remain pending.
+**Current status:** Geoapify heavy-truck routes, geometry, distance, and drive time are integrated. The backend requests multiple route preferences and bounded road-segment avoidance to seek exactly three distinct paths; live-trip validation is still required. Backend checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. Cargo-specific risk adjustments, risk-mile summaries, route ranking, recommendation, and caching remain pending.
 
 **Completion criteria:** Real trip requests return route alternatives with forecast-backed checkpoints and risk summaries.
 

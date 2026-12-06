@@ -129,7 +129,12 @@ class RoutingEndpointTests(TestCase):
                 # Standard preferences overlap. A road-location avoid request
                 # yields a third distinct geometry in this fixture.
                 if "location:" in self.params.get("avoid", ""):
-                    coords = [[-122, 37], [-121.7, 37.1], [-121.3, 37.6], [-121, 38]]
+                    location_text = self.params["avoid"].split("location:", 1)[1]
+                    avoid_lat, avoid_lon = (float(value) for value in location_text.split(",", 1))
+                    if avoid_lon < -121.55:
+                        coords = [[-122, 37], [-121.8, 37.05], [-121.4, 37.7], [-121, 38]]
+                    else:
+                        coords = [[-122, 37], [-121.8, 37.45], [-121.4, 37.3], [-121, 38]]
                 elif self.route_type == "short":
                     coords = [[-122, 37], [-121.5, 37.5], [-121, 38]]
                 else:
