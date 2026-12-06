@@ -40,14 +40,14 @@ class RouteRiskAnalysisTests(SimpleTestCase):
         self.assertEqual(result["recommendedRouteId"], "b")
         self.assertEqual(result["rankingOrder"], ["b", "a", "c"])
 
-    def test_no_recommendation_when_any_route_weather_is_incomplete(self):
+    def test_recommendation_uses_available_weather_when_some_route_weather_is_incomplete(self):
         routes = [
             {"id": "a", "distanceMiles": 10, "durationSeconds": 100, "checkpoints": [checkpoint(10, "Low")]},
             {"id": "b", "distanceMiles": 10, "durationSeconds": 100, "checkpoints": [checkpoint(10, None, False)]},
         ]
         result = rank_routes(routes)
-        self.assertIsNone(result["recommendedRouteId"])
-        self.assertEqual(result["rankingStatus"], "incomplete_weather")
+        self.assertEqual(result["recommendedRouteId"], "a")
+        self.assertEqual(result["rankingStatus"], "partial_weather")
 
     def test_cargo_over_30k_makes_45_to_54_mph_wind_no_travel(self):
         route = {"distanceMiles": 10, "checkpoints": [checkpoint(10, "Severe")]}
@@ -95,3 +95,12 @@ class RouteRiskAnalysisTests(SimpleTestCase):
         ]
         result = rank_routes(routes)
         self.assertEqual(result["rankingOrder"], ["less-high", "more-high"])
+
+    def test_when_weather_is_missing_on_all_routes_recommend_shortest_available_route(self):
+        routes = [
+            {"id": "long", "distanceMiles": 10, "durationSeconds": 120, "checkpoints": [checkpoint(10, None, False)]},
+            {"id": "short", "distanceMiles": 10, "durationSeconds": 60, "checkpoints": [checkpoint(10, None, False)]},
+        ]
+        result = rank_routes(routes)
+        self.assertEqual(result["recommendedRouteId"], "short")
+        self.assertEqual(result["rankingStatus"], "partial_weather")

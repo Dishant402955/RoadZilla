@@ -44,7 +44,7 @@ These documented prototype rules adjust the checkpoint risk using cargo payload 
 - Wind speed of 35–44 mph means Severe risk when cargo is greater than 40,000 lb.
 - The wind value is gust speed when available, otherwise sustained wind. The stricter of weather risk and load-adjusted risk is used.
 
-Risk miles are estimated by assigning each checkpoint risk to the segment since the previous checkpoint. Severe-risk mileage includes Severe and No Travel segments; No Travel miles are also reported separately. Unknown forecast segments are reported separately and prevent route recommendation. Ranking prioritizes fewest Severe-or-No-Travel miles, fewest High-category miles, lowest average risk score, then shortest drive time. These are transparent prototype screening rules, not validated safety guidance.
+Risk miles are estimated by assigning each checkpoint risk to the segment since the previous checkpoint. Severe-risk mileage includes Severe and No Travel segments; No Travel miles are also reported separately. Unknown forecast segments are reported separately and penalized when comparing routes; the prototype still recommends the best route using available weather, coverage, and drive time. Ranking prioritizes fewest Severe-or-No-Travel miles, fewest High-category miles, lowest average risk score, then shortest drive time. These are transparent prototype screening rules, not validated safety guidance.
 
 ## Technology
 

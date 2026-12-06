@@ -106,18 +106,19 @@ def summarize_route_risk(route: dict[str, Any], cargo_weight_lb: float = 0.0) ->
 
 
 def rank_routes(routes: list[dict[str, Any]], cargo_weight_lb: float = 0.0) -> dict[str, Any]:
-    """Rank by Severe/No Travel miles, High-category miles, average risk, then drive time.
+    """Rank routes using available weather, coverage, risk, then drive time.
 
-    No recommendation is returned if any route has incomplete weather, avoiding
-    a false winner based on missing forecasts.
+    Missing weather remains explicitly unknown. Known Severe/No Travel and High
+    miles are compared first, then unknown miles, average observed risk, and
+    duration. A route is always recommended when route alternatives exist.
     """
     for route in routes:
         route["riskSummary"] = summarize_route_risk(route, cargo_weight_lb)
         route.pop("riskRank", None)
-    if not routes or any(not route["riskSummary"]["weatherCoverageComplete"] for route in routes):
+    if not routes:
         return {
             "recommendedRouteId": None,
-            "rankingStatus": "incomplete_weather",
+            "rankingStatus": "no_routes",
             "cargoWeightLb": round(max(0.0, cargo_weight_lb), 1),
             "rankingOrder": [],
         }
@@ -127,7 +128,8 @@ def rank_routes(routes: list[dict[str, Any]], cargo_weight_lb: float = 0.0) -> d
         key=lambda route: (
             route["riskSummary"]["severeRiskMiles"],
             route["riskSummary"]["highRiskMiles"],
-            route["riskSummary"]["averageRiskScore"],
+            route["riskSummary"]["unknownRiskMiles"],
+            route["riskSummary"]["averageRiskScore"] if route["riskSummary"]["averageRiskScore"] is not None else float("inf"),
             float(route.get("durationSeconds") or float("inf")),
         ),
     )
@@ -135,9 +137,9 @@ def rank_routes(routes: list[dict[str, Any]], cargo_weight_lb: float = 0.0) -> d
         route["riskRank"] = index
     return {
         "recommendedRouteId": ordered[0].get("id"),
-        "rankingStatus": "cargo_adjusted_weather_heuristic",
+        "rankingStatus": "available_weather" if all(route["riskSummary"]["weatherCoverageComplete"] for route in routes) else "partial_weather",
         "cargoWeightLb": round(max(0.0, cargo_weight_lb), 1),
         "rankingOrder": [route.get("id") for route in ordered],
-        "rankingCriteria": ["fewest severe-or-no-travel miles", "fewest High-risk miles", "lowest average risk", "shortest drive time"],
+        "rankingCriteria": ["fewest observed Severe/No Travel miles", "fewest observed High-risk miles", "fewest unknown miles", "lowest observed average risk", "shortest drive time"],
         "cargoAdjustmentPolicy": "Wind >=55 mph is No Travel for any load; wind 45-54 mph is No Travel when cargo >30,000 lb; wind 35-44 mph is Severe when cargo >40,000 lb. Prototype screening rules.",
     }

@@ -16,7 +16,7 @@ export type RouteRiskSummary = {
 
 export type RouteAnalysis = {
   recommendedRouteId: string | null;
-  rankingStatus: "incomplete_weather" | "cargo_adjusted_weather_heuristic" | string;
+  rankingStatus: "no_routes" | "available_weather" | "partial_weather" | string;
   cargoWeightLb: number;
   rankingOrder: string[];
   rankingCriteria?: string[];

@@ -432,7 +432,6 @@ export default function RouteResults({
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const [recommendedRouteId, setRecommendedRouteId] = useState<string | null>(null);
-  const [rankingStatus, setRankingStatus] = useState("incomplete_weather");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -442,7 +441,6 @@ export default function RouteResults({
         setRoutes(normalized);
         setSelected(response.routeAnalysis?.recommendedRouteId ?? normalized[0]?.id ?? "route1");
         setRecommendedRouteId(response.routeAnalysis?.recommendedRouteId ?? null);
-        setRankingStatus(response.routeAnalysis?.rankingStatus ?? "incomplete_weather");
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) {
@@ -548,22 +546,6 @@ export default function RouteResults({
           </div>
         </div>
       </section>
-      <Alert
-        className="route-risk-advisory"
-        type="info"
-        showIcon
-        title="Prototype risk scoring"
-        description={`Cargo rules: wind ≥55 mph is No Travel for any load; 45–54 mph is No Travel above 30,000 lb; 35–44 mph is Severe above 40,000 lb. Route ranking prioritizes Severe miles, High-or-worse miles, average risk, then drive time. This is a prototype screening heuristic, not a safety model.`}
-      />
-      {rankingStatus === "incomplete_weather" && (
-        <Alert
-          className="route-risk-advisory"
-          type="warning"
-          showIcon
-          title="Route recommendation unavailable"
-          description="At least one route has missing checkpoint weather. Unknown miles are not treated as low risk, so the prototype avoids selecting a recommended route from incomplete data."
-        />
-      )}
       <div className="results-layout">
         <section className="route-list">
           <div className="route-list-header">
