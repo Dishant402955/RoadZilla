@@ -6,7 +6,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 ### Bootstrap
 - [x] Create the React + TypeScript + Vite frontend in `frontend/`.
-- [x] Add Tailwind CSS, MapLibre GL JS, Dexie, and Lucide icons.
+- [x] Add Ant Design, MapLibre GL JS, Dexie, and Ant Design icons.
 - [x] Replace the default Vite screen with the initial RoadZilla app shell.
 - [x] Add frontend install, run, and build instructions.
 - [x] Verify the production build and lint.
@@ -116,7 +116,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 ### 2026-12-06
 - Bootstrapped `frontend/` with React, TypeScript, and Vite.
-- Added Tailwind CSS, MapLibre GL JS, Dexie, and Lucide icons.
+- Added the initial frontend dependencies; the current UI uses Ant Design, MapLibre GL JS, and Dexie.
 - Replaced the default Vite demo with a basic RoadZilla starter screen.
 - Added frontend setup instructions to the README.
 - `npm run build` passed; `npm run lint` passed.
@@ -128,7 +128,6 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - Submit shows a local confirmation only; it does not generate routes or call weather services.
 - Production build and lint passed.
 - Started the Vite development server and a temporary preview tunnel for review.
-- Changes are not committed or pushed yet, pending user approval.
 
 ### 2026-12-06 — Design direction and component library
 - Set the frontend design direction to a light, practical logistics workspace: white surfaces, cool-gray page background, restrained navy/blue accents, compact labels, and clear form hierarchy. Avoid decorative gradients, glowing cards, and generic AI landing-page styling.
@@ -136,7 +135,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - Made the page a flex layout so the footer stays at the bottom and remains compact.
 - Replaced the previous dark starter screen and form with the light Ant Design layout.
 - Removed unused Tailwind and Lucide dependencies from the frontend.
-- Production build and lint passed. The preview is running for user review; changes remain uncommitted until approval.
+- Production build and lint passed.
 
 ### 2026-12-06 — Trip form refinement
 - Removed the header's planning-workspace status, the unused Trip planner/Route safety tabs, and the Preview badge.
@@ -144,7 +143,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - Added sample city autocomplete suggestions for origin and destination; users can still type a custom location.
 - Split departure date and departure time into separate controls.
 - Replaced the long right-side feature explanation with one concise note about weather, cargo weight, and checkpoint spacing.
-- Kept the screen focused on the trip form; changes are awaiting review and have not been committed or pushed.
+- Kept the screen focused on the trip form.
 
 ### 2026-12-06 — US location and native time control
 - Replaced sample autocomplete locations with US cities and state abbreviations.
@@ -152,12 +151,11 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - Added pointer cursors to date/time picker controls and the native time picker indicator.
 - Removed the demo-only footer note and preview/service disclaimers from the confirmation.
 - Simplified the success message and restyled it with a pale green background and readable green text.
-- Changes remain uncommitted and unpushed pending user review.
+- Changes were included in the UI review commit.
 
 ### 2026-12-06 — Time input opens on field click
 - Made the native time picker open when the user clicks anywhere in the time field, matching the date field interaction.
 - Build, lint, and diff checks passed; public preview returned HTTP 200.
-- Changes remain uncommitted and unpushed.
 
 
 ### 2026-12-06 — UI review accepted and implementation pushed
