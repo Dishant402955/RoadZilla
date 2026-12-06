@@ -48,3 +48,8 @@ The goal is to make it easier for truck drivers to compare routes and understand
 ## Technology
 
 The application is planned as a React frontend and Django backend, with third-party services used for routing, geocoding, and weather data.
+
+## Technical Documentation
+
+- [System Architecture](docs/architecture.md)
+- [Execution Plan](docs/execution-plan.md)
