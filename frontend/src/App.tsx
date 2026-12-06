@@ -1,83 +1,116 @@
-import { MapPin, Route, ShieldCheck, Truck } from 'lucide-react'
+import { useState } from 'react'
+import { EnvironmentOutlined, FieldTimeOutlined, SwapOutlined, TruckOutlined } from '@ant-design/icons'
+import { Alert, AutoComplete, Button, Card, ConfigProvider, DatePicker, Divider, Form, Input, InputNumber, Select, Typography } from 'antd'
+import dayjs, { type Dayjs } from 'dayjs'
+import 'antd/dist/reset.css'
+
+const { Title, Text, Paragraph } = Typography
+
+const locationSuggestions = [
+  { value: 'Seattle, WA' }, { value: 'Portland, OR' }, { value: 'San Francisco, CA' },
+  { value: 'Los Angeles, CA' }, { value: 'Phoenix, AZ' }, { value: 'Denver, CO' },
+  { value: 'Dallas, TX' }, { value: 'Houston, TX' }, { value: 'Austin, TX' },
+  { value: 'Chicago, IL' }, { value: 'Atlanta, GA' }, { value: 'New York, NY' },
+  { value: 'Nashville, TN' }, { value: 'Kansas City, MO' }, { value: 'Charlotte, NC' },
+]
+
+type TripFormValues = {
+  origin: string
+  destination: string
+  departureDate: Dayjs
+  departureTime: string
+  loadWeight: number
+  checkpointMiles: number
+}
 
 function App() {
+  const [form] = Form.useForm<TripFormValues>()
+  const [submittedTrip, setSubmittedTrip] = useState<TripFormValues | null>(null)
+
+  function handleSubmit(values: TripFormValues) { setSubmittedTrip(values) }
+
+  function swapLocations() {
+    const origin = form.getFieldValue('origin')
+    const destination = form.getFieldValue('destination')
+    form.setFieldsValue({ origin: destination, destination: origin })
+    setSubmittedTrip(null)
+  }
+
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-white/10">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-          <a className="flex items-center gap-3 font-semibold tracking-tight" href="/">
-            <span className="grid size-10 place-items-center rounded-xl bg-emerald-400 text-slate-950">
-              <Route size={22} strokeWidth={2.5} />
-            </span>
-            <span className="text-xl">Road<span className="text-emerald-400">Zilla</span></span>
-          </a>
-          <span className="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-medium text-emerald-300">
-            Frontend foundation
-          </span>
-        </div>
-      </header>
-
-      <section className="mx-auto grid max-w-7xl gap-12 px-6 py-20 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
-        <div>
-          <p className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-emerald-300">
-            <ShieldCheck size={16} /> Weather-aware route planning
-          </p>
-          <h1 className="max-w-2xl text-5xl font-semibold leading-[1.08] tracking-tight sm:text-6xl">
-            Safer roads start with a <span className="text-emerald-400">smarter route.</span>
-          </h1>
-          <p className="mt-6 max-w-xl text-lg leading-8 text-slate-400">
-            Compare routes by weather exposure, truck load, and travel time. The trip planner and live route analysis will be built here.
-          </p>
-          <div className="mt-9 flex flex-wrap gap-3">
-            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-slate-300">
-              <MapPin size={17} className="text-emerald-400" /> Route alternatives
-            </div>
-            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-slate-300">
-              <Truck size={17} className="text-emerald-400" /> Load-aware risk
-            </div>
+    <ConfigProvider theme={{
+      token: {
+        colorPrimary: '#245c9b', colorInfo: '#245c9b', colorSuccess: '#287a54', colorWarning: '#b87521', colorError: '#b54738',
+        colorText: '#202b38', colorTextSecondary: '#697586', colorBorder: '#dce2e8', colorBgLayout: '#f3f5f7',
+        borderRadius: 6, controlHeight: 42,
+        fontFamily: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      },
+      components: { Card: { headerBg: '#ffffff' }, Button: { fontWeight: 600 }, Form: { itemMarginBottom: 20 } },
+    }}>
+      <div className="app-shell">
+        <header className="site-header">
+          <div className="header-inner">
+            <a className="brand" href="/" aria-label="RoadZilla home"><span className="brand-mark"><TruckOutlined /></span><span>RoadZilla</span></a>
           </div>
-        </div>
+        </header>
 
-        <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900 p-6 shadow-2xl shadow-black/30 sm:p-8">
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(52,211,153,0.12),transparent_55%)]" />
-          <div className="relative">
-            <div className="mb-8 flex items-center justify-between">
-              <div>
-                <p className="text-sm text-slate-400">Trip workspace</p>
-                <h2 className="mt-1 text-xl font-semibold">Ready to plan</h2>
-              </div>
-              <span className="size-2.5 rounded-full bg-emerald-400 shadow-[0_0_18px_rgba(52,211,153,0.6)]" />
-            </div>
-            <div className="space-y-4">
-              <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-4">
-                <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Origin</p>
-                <p className="mt-2 text-slate-300">Enter pickup location</p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-4">
-                <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Destination</p>
-                <p className="mt-2 text-slate-300">Enter delivery location</p>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-4">
-                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Load</p>
-                  <p className="mt-2 text-slate-300">Weight (lb)</p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-slate-950/70 p-4">
-                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Checkpoints</p>
-                  <p className="mt-2 text-slate-300">25 miles</p>
-                </div>
-              </div>
-              <div className="rounded-xl bg-emerald-400 px-4 py-3 text-center text-sm font-semibold text-slate-950">
-                Trip planner coming in Phase 1
-              </div>
-            </div>
+        <main className="page-content">
+          <div className="page-heading">
+            <div><Text className="eyebrow">TRIP PLANNING / NEW TRIP</Text><Title level={1}>Plan a truck route</Title><Paragraph className="page-intro">Set up your journey to compare route conditions, weather exposure, and estimated travel time.</Paragraph></div>
           </div>
-        </div>
-      </section>
-      <footer className="border-t border-white/10 px-6 py-6 text-center text-xs text-slate-500">
-        RoadZilla · Frontend scaffold · React + TypeScript + Vite
-      </footer>
-    </main>
+
+          <div className="planner-layout">
+            <Card className="trip-card" title={<span className="card-title"><EnvironmentOutlined /> Journey details</span>}>
+              <Form<TripFormValues> form={form} layout="vertical" requiredMark="optional" initialValues={{ checkpointMiles: 25, departureDate: dayjs().add(1, 'day'), departureTime: dayjs().add(1, 'hour').format('HH:00') }} onFinish={handleSubmit} onValuesChange={() => setSubmittedTrip(null)}>
+                <div className="location-fields">
+                  <Form.Item label="Origin" name="origin" rules={[{ required: true, whitespace: true, message: 'Enter the pickup location.' }]}>
+                    <AutoComplete className="full-width" placeholder="Start typing a city or address" options={locationSuggestions} filterOption={(input, option) => String(option?.value ?? '').toLowerCase().includes(input.toLowerCase())} />
+                  </Form.Item>
+                  <Button className="swap-button" type="default" aria-label="Swap origin and destination" icon={<SwapOutlined />} onClick={swapLocations} />
+                  <Form.Item label="Destination" name="destination" dependencies={['origin']} rules={[
+                    { required: true, whitespace: true, message: 'Enter the delivery location.' },
+                    ({ getFieldValue }) => ({ validator(_, value) {
+                      const origin = String(getFieldValue('origin') ?? '').trim().toLowerCase()
+                      const destination = String(value ?? '').trim().toLowerCase()
+                      if (!destination || !origin || destination !== origin) return Promise.resolve()
+                      return Promise.reject(new Error('Origin and destination must be different.'))
+                    }}),
+                  ]}>
+                    <AutoComplete className="full-width" placeholder="Start typing a city or address" options={locationSuggestions} filterOption={(input, option) => String(option?.value ?? '').toLowerCase().includes(input.toLowerCase())} />
+                  </Form.Item>
+                </div>
+
+                <Divider className="form-divider" />
+                <div className="settings-fields departure-fields">
+                  <Form.Item label="Departure date" name="departureDate" rules={[{ required: true, message: 'Choose a departure date.' }]}>
+                    <DatePicker className="full-width" format="MMM D, YYYY" placeholder="Select date" />
+                  </Form.Item>
+                  <Form.Item label="Departure time" name="departureTime" rules={[{ required: true, message: 'Choose a departure time.' }]} >
+                    <Input className="full-width native-time-input" type="time" step={900} aria-label="Departure time" onClick={(event) => event.currentTarget.showPicker()} />
+                  </Form.Item>
+                </div>
+
+                <div className="settings-fields">
+                  <Form.Item label="Cargo weight" name="loadWeight" extra="Weight of the cargo being carried" rules={[{ required: true, message: 'Enter the cargo weight.' }, { type: 'number', min: 1, message: 'Weight must be greater than zero.' }]}>
+                    <InputNumber className="full-width" min={1} max={100000} step={500} placeholder="Enter weight" addonAfter="lb" />
+                  </Form.Item>
+                  <Form.Item label="Weather checkpoint spacing" name="checkpointMiles" extra="How often to check conditions" rules={[{ required: true, message: 'Choose a checkpoint interval.' }]}>
+                    <Select suffixIcon={<FieldTimeOutlined />} options={[{ value: 10, label: 'Every 10 miles' }, { value: 25, label: 'Every 25 miles' }, { value: 50, label: 'Every 50 miles' }]} />
+                  </Form.Item>
+                </div>
+
+                {submittedTrip && <Alert className="trip-confirmation" type="success" showIcon message="Trip details saved" description={`${submittedTrip.origin.trim()} to ${submittedTrip.destination.trim()} · ${submittedTrip.loadWeight.toLocaleString()} lb · checks every ${submittedTrip.checkpointMiles} miles · ${submittedTrip.departureDate.format('MMM D, YYYY')} at ${dayjs(submittedTrip.departureTime, 'HH:mm').format('h:mm A')}.`} />}
+                <Button className="submit-button" type="primary" htmlType="submit" size="large">Continue to route options <span className="button-arrow">→</span></Button>
+              </Form>
+            </Card>
+
+
+          </div>
+          <Alert className="risk-note" type="info" showIcon message="Route safety considers weather along the trip and cargo weight. Checkpoints sample conditions at your chosen spacing." />
+        </main>
+
+        <footer className="site-footer"><div className="footer-inner"><span>RoadZilla</span><span>Route planning for professional drivers</span></div></footer>
+      </div>
+    </ConfigProvider>
   )
 }
 

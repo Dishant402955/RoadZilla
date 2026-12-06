@@ -12,15 +12,17 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Verify the production build and lint.
 - [x] Commit and push the frontend bootstrap.
 
-**Completed:** Frontend scaffold is in the repository and builds successfully. The current screen is only a starter shell, not the working trip planner.
+**Completed:** Frontend scaffold and initial trip-planning form are implemented. The form currently validates and displays a local confirmation; route generation and weather analysis are not implemented yet.
 
 ### Trip form
-- [ ] Origin search and selection
-- [ ] Destination search and selection
-- [ ] Departure date and time
-- [ ] Load weight input
-- [ ] Checkpoint interval selection (10, 25, or 50 miles)
-- [ ] Form validation and helpful error messages
+
+- [x] Submit valid form and show a local demo confirmation (no API call)
+- [x] Origin text input
+- [x] Destination text input
+- [x] Departure date and time input
+- [x] Load weight input (pounds)
+- [x] Checkpoint interval selection (10, 25, or 50 miles)
+- [x] Basic form validation and helpful error messages
 
 ### Route results and map
 - [ ] Create mock trip and route data
@@ -119,3 +121,48 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - Added frontend setup instructions to the README.
 - `npm run build` passed; `npm run lint` passed.
 - Pushed commit `e4c788d` (`bootstrap React frontend`).
+
+### 2026-12-06 — Trip input form
+- Built the trip input form with origin, destination, departure date/time, load weight, and checkpoint interval.
+- Added basic validation for missing fields, same origin/destination, and invalid load weight.
+- Submit shows a local confirmation only; it does not generate routes or call weather services.
+- Production build and lint passed.
+- Started the Vite development server and a temporary preview tunnel for review.
+- Changes are not committed or pushed yet, pending user approval.
+
+### 2026-12-06 — Design direction and component library
+- Set the frontend design direction to a light, practical logistics workspace: white surfaces, cool-gray page background, restrained navy/blue accents, compact labels, and clear form hierarchy. Avoid decorative gradients, glowing cards, and generic AI landing-page styling.
+- Adopted Ant Design as the component library for form controls, cards, alerts, tags, and buttons. Use library components instead of hand-built input/button components.
+- Made the page a flex layout so the footer stays at the bottom and remains compact.
+- Replaced the previous dark starter screen and form with the light Ant Design layout.
+- Removed unused Tailwind and Lucide dependencies from the frontend.
+- Production build and lint passed. The preview is running for user review; changes remain uncommitted until approval.
+
+### 2026-12-06 — Trip form refinement
+- Removed the header's planning-workspace status, the unused Trip planner/Route safety tabs, and the Preview badge.
+- Removed the right-side preview/status panel and its redundant explanation.
+- Added sample city autocomplete suggestions for origin and destination; users can still type a custom location.
+- Split departure date and departure time into separate controls.
+- Replaced the long right-side feature explanation with one concise note about weather, cargo weight, and checkpoint spacing.
+- Kept the screen focused on the trip form; changes are awaiting review and have not been committed or pushed.
+
+### 2026-12-06 — US location and native time control
+- Replaced sample autocomplete locations with US cities and state abbreviations.
+- Switched departure time to a browser-native time input with 15-minute increments.
+- Added pointer cursors to date/time picker controls and the native time picker indicator.
+- Removed the demo-only footer note and preview/service disclaimers from the confirmation.
+- Simplified the success message and restyled it with a pale green background and readable green text.
+- Changes remain uncommitted and unpushed pending user review.
+
+### 2026-12-06 — Time input opens on field click
+- Made the native time picker open when the user clicks anywhere in the time field, matching the date field interaction.
+- Build, lint, and diff checks passed; public preview returned HTTP 200.
+- Changes remain uncommitted and unpushed.
+
+
+### 2026-12-06 — UI review accepted and implementation pushed
+- Finalized the focused trip form and Ant Design visual direction.
+- Added docs/component-library.md with the chosen library, current component usage, design conventions, and contribution guidance; linked it from the README.
+- Checklist items above reflect the implemented trip form and local-only confirmation. Route generation, route comparison, map rendering, and weather analysis remain unchecked until implemented and tested.
+- Verified frontend lint, TypeScript/Vite production build, and git diff whitespace checks.
+- Production build reports a non-blocking large JavaScript chunk warning; investigate code splitting during frontend optimization.
