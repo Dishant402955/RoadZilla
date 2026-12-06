@@ -1,17 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { GeocodedLocation } from "./geocoding";
+import { fetchTruckRoutes, type RoutedPath, type WeatherCheckpoint } from "./routeApi";
 import {
   Map as MapLibreMap,
   NavigationControl,
   LngLatBounds,
+  setWorkerUrl,
 } from "maplibre-gl";
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+
+// Vite bundles MapLibre's worker as an explicit asset. Without this, MapLibre
+// can derive an empty worker URL from the bundled module and fail at runtime.
+setWorkerUrl(maplibreWorkerUrl);
 import {
   ArrowLeftOutlined,
   ClockCircleOutlined,
   EnvironmentFilled,
   SafetyOutlined,
 } from "@ant-design/icons";
-import { Button, Card, Tag, Typography } from "antd";
+import { Alert, Button, Card, Tag, Typography } from "antd";
 
 const { Text, Title } = Typography;
 export type TripValues = {
@@ -24,147 +31,47 @@ export type TripValues = {
   originLocation: GeocodedLocation;
   destinationLocation: GeocodedLocation;
 };
-type Risk = "Low" | "Moderate" | "High" | "Severe";
-type Checkpoint = {
-  id: number;
-  mile: number;
-  coordinate: [number, number];
-  risk: Risk;
-  wind: number;
-  rain: number;
-};
+type Risk = "Low" | "Moderate" | "High" | "Severe" | "No Travel";
+type Checkpoint = WeatherCheckpoint;
 type Route = {
   id: string;
   name: string;
   description: string;
   distance: number;
   hours: number;
-  severeMiles: number;
-  highMiles: number;
   checkpoints: Checkpoint[];
   coordinates: [number, number][];
+  notices: unknown[];
 };
 const colors: Record<Risk, string> = {
   Low: "#39845b",
   Moderate: "#b78026",
   High: "#d56a2d",
   Severe: "#b83e3e",
+  "No Travel": "#7f1d1d",
 };
 const routeColors: Record<string, string> = {
   route1: "#245c9b",
   route2: "#7c63b6",
   route3: "#2b8a78",
+  route4: "#c06b25",
+  route5: "#ad435c",
 };
-function line(
-  a: [number, number],
-  b: [number, number],
-  bend: number,
-): [number, number][] {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    len = Math.hypot(dx, dy) || 1;
-  return [0, 0.25, 0.5, 0.75, 1].map((t) => [
-    a[0] + dx * t - (dy / len) * Math.sin(Math.PI * t) * bend,
-    a[1] + dy * t + (dx / len) * Math.sin(Math.PI * t) * bend,
-  ]);
-}
-function lengthMiles(points: [number, number][]): number {
-  let total = 0;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1],
-      b = points[i],
-      r = Math.PI / 180,
-      lat1 = a[1] * r,
-      lat2 = b[1] * r,
-      dlat = (b[1] - a[1]) * r,
-      dlon = (b[0] - a[0]) * r,
-      h =
-        Math.sin(dlat / 2) ** 2 +
-        Math.cos(lat1) * Math.cos(lat2) * Math.sin(dlon / 2) ** 2;
-    total += 3958.8 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
-  }
-  return total;
-}
-function at(points: [number, number][], t: number): [number, number] {
-  const p =
-      points[Math.min(points.length - 1, Math.floor(t * (points.length - 1)))],
-    q =
-      points[
-        Math.min(points.length - 1, Math.floor(t * (points.length - 1)) + 1)
-      ],
-    f = (t * (points.length - 1)) % 1;
-  return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
-}
-function createRoutes(trip: TripValues): Route[] {
-  const a: [number, number] = [
-      trip.originLocation.longitude,
-      trip.originLocation.latitude,
-    ],
-    b: [number, number] = [
-      trip.destinationLocation.longitude,
-      trip.destinationLocation.latitude,
-    ],
-    bends = [1.7, -2.8, 4],
-    labels = ["Balanced route", "Lower-risk route", "Faster route"],
-    details = [
-      "Recommended balance of risk and time",
-      "More distance with fewer high-risk checkpoints",
-      "Shorter travel time with more weather exposure",
-    ];
-  return bends.map((bend, i) => {
-    const coordinates = line(a, b, bend),
-      distance = Math.max(
-        45,
-        Math.round(lengthMiles(coordinates) * [1.04, 1.18, 0.97][i]),
-      ),
-      count = Math.max(2, Math.ceil(distance / trip.checkpointMiles)),
-      checkpoints = Array.from({ length: count + 1 }, (_, j) => {
-        const mile = Math.round((distance * j) / count),
-          risk =
-            i === 2 && j % 3 === 0
-              ? "Severe"
-              : i === 2
-                ? "High"
-                : i === 0 && j % 4 === 1
-                  ? "High"
-                  : i === 1 && j % 5 === 2
-                    ? "High"
-                    : j % 4 === 0
-                      ? "Low"
-                      : "Moderate";
-        return {
-          id: j + 1,
-          mile,
-          coordinate: at(coordinates, j / count),
-          risk: risk as Risk,
-          wind:
-            risk === "Severe"
-              ? 48
-              : risk === "High"
-                ? 37
-                : risk === "Moderate"
-                  ? 28
-                  : 14,
-          rain:
-            risk === "Severe"
-              ? 0.62
-              : risk === "High"
-                ? 0.32
-                : risk === "Moderate"
-                  ? 0.16
-                  : 0.04,
-        };
-      });
+
+function normalizeRoutes(paths: RoutedPath[]): Route[] {
+  return paths.map((path, index) => {
+    const coordinates = path.coordinates.map(
+      ([longitude, latitude]) => [longitude, latitude] as [number, number],
+    );
     return {
-      id: "route" + (i + 1),
-      name: labels[i],
-      description: details[i],
-      distance,
-      hours: distance / [54, 49, 61][i],
-      severeMiles: i === 2 ? 12 : 0,
-      highMiles: [18, 5, 24][i],
-      checkpoints,
+      id: path.id || "route" + (index + 1),
+      name: path.name || "Route " + (index + 1),
+      description: path.description || "Truck route calculated by Geoapify",
+      distance: path.distanceMiles,
+      hours: path.durationSeconds / 3600,
       coordinates,
+      notices: path.notices ?? [],
+      checkpoints: path.checkpoints ?? [],
     };
   });
 }
@@ -248,15 +155,20 @@ function MapView({
       popup.dataset.pinned = "";
     };
     const showPopup = (cp: Checkpoint, point: { x: number; y: number }) => {
-      popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${colors[cp.risk]}"></span><strong>${cp.risk} risk</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-weather"><span>Wind <b>${cp.wind} mph</b></span><span>Rain <b>${cp.rain.toFixed(2)} in/hr</b></span></div><div class="checkpoint-popup-note">Sample weather · illustrative checkpoint</div>`;
+      const riskLabel = cp.risk ? `${cp.risk} risk` : "Weather unavailable";
+      const arrivalLabel = new Date(cp.arrivalTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+      const weatherDetails = cp.weatherAvailable
+        ? `<div class="checkpoint-popup-weather"><span>${cp.weatherDescription}</span><span>Temp <b>${cp.temperatureF == null ? "—" : Math.round(cp.temperatureF) + "°F"}</b></span><span>Wind/gust <b>${cp.windMph == null ? "—" : cp.windMph.toFixed(1)} / ${cp.windGustMph == null ? "—" : cp.windGustMph.toFixed(1)} mph</b></span><span>Rain <b>${cp.rainInPerHour == null ? "—" : cp.rainInPerHour.toFixed(2)} in/hr</b></span><span>Snow <b>${cp.snowInPerHour == null ? "—" : cp.snowInPerHour.toFixed(2)} in/hr</b></span><span>Precip. chance <b>${cp.precipitationProbability == null ? "—" : Math.round(cp.precipitationProbability) + "%"}</b></span></div>`
+        : `<div class="checkpoint-popup-note">${cp.weatherError ?? "Forecast unavailable for this arrival time."}</div>`;
+      popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${cp.risk ? colors[cp.risk] : "#888888"}"></span><strong>${riskLabel}</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-note">Estimated arrival ${arrivalLabel} · ${cp.weatherSource ?? "No weather source"}</div>${weatherDetails}`;
       popup.hidden = false;
       const left = Math.max(
         12,
-        Math.min(point.x + 14, map.getContainer().clientWidth - 270),
+        Math.min(point.x + 14, map.getContainer().clientWidth - 312),
       );
       const top = Math.max(
         12,
-        Math.min(point.y - 70, map.getContainer().clientHeight - 112),
+        Math.min(point.y - 70, map.getContainer().clientHeight - 270),
       );
       popup.style.left = `${left}px`;
       popup.style.top = `${top}px`;
@@ -295,7 +207,17 @@ function MapView({
 
       currentRoutes.forEach((route) => {
         const active = route.id === currentSelected;
-        const projected = route.coordinates.map((coordinate) =>
+        const step = Math.max(1, Math.ceil(route.coordinates.length / 1200));
+        const displayCoordinates = route.coordinates.filter(
+          (_, index) => index % step === 0,
+        );
+        if (
+          displayCoordinates[displayCoordinates.length - 1] !==
+          route.coordinates[route.coordinates.length - 1]
+        ) {
+          displayCoordinates.push(route.coordinates[route.coordinates.length - 1]);
+        }
+        const projected = displayCoordinates.map((coordinate) =>
           map.project(coordinate),
         );
         const d = projected
@@ -314,12 +236,12 @@ function MapView({
         const path = document.createElementNS(svg.namespaceURI, "path");
         path.setAttribute("d", d);
         path.setAttribute("fill", "none");
-        path.setAttribute("stroke", routeColors[route.id]);
+        path.setAttribute("stroke", routeColors[route.id] ?? "#245c9b");
         path.setAttribute("stroke-width", active ? "6" : "3.5");
         path.setAttribute("stroke-linecap", "round");
         path.setAttribute("stroke-linejoin", "round");
         path.setAttribute("opacity", active ? "1" : "0.58");
-        path.setAttribute("marker-mid", `url(#route-arrow-${route.id})`);
+        path.setAttribute("marker-end", `url(#route-arrow-${route.id})`);
         svg.appendChild(path);
 
         route.checkpoints.forEach((cp) => {
@@ -328,16 +250,17 @@ function MapView({
           circle.setAttribute("cx", String(point.x));
           circle.setAttribute("cy", String(point.y));
           circle.setAttribute("r", active ? "8" : "5.5");
-          circle.setAttribute("fill", colors[cp.risk]);
-          circle.setAttribute("stroke", "#ffffff");
-          circle.setAttribute("stroke-width", active ? "2.5" : "1.5");
-          circle.setAttribute("opacity", active ? "1" : "0.8");
+          const checkpointRiskColor = cp.risk ? colors[cp.risk] : "#888888";
+          circle.setAttribute("fill", active ? (routeColors[route.id] ?? "#245c9b") : checkpointRiskColor);
+          circle.setAttribute("stroke", active ? "#ffffff" : "#e5e7eb");
+          circle.setAttribute("stroke-width", active ? "3" : "1.5");
+          circle.setAttribute("opacity", active ? "1" : "0.68");
           circle.setAttribute("class", "route-checkpoint-dot");
           circle.setAttribute("pointer-events", "auto");
           circle.setAttribute("role", "button");
           circle.setAttribute(
             "aria-label",
-            `${route.name}, checkpoint ${cp.id}, mile ${cp.mile}, ${cp.risk} risk`,
+            `${route.name}, checkpoint ${cp.id}, mile ${cp.mile}, ${cp.risk ?? "weather unavailable"}`,
           );
           const resolveCheckpoint = () =>
             routeRef.current
@@ -361,6 +284,18 @@ function MapView({
             if (popup.dataset.pinned !== "true") hidePopup();
           });
           svg.appendChild(circle);
+          if (active) {
+            // Keep the weather severity visible inside the route-coloured halo.
+            const riskCore = document.createElementNS(svg.namespaceURI, "circle");
+            riskCore.setAttribute("cx", String(point.x));
+            riskCore.setAttribute("cy", String(point.y));
+            riskCore.setAttribute("r", "3.2");
+            riskCore.setAttribute("fill", checkpointRiskColor);
+            riskCore.setAttribute("stroke", "#ffffff");
+            riskCore.setAttribute("stroke-width", "0.8");
+            riskCore.setAttribute("pointer-events", "none");
+            svg.appendChild(riskCore);
+          }
         });
       });
 
@@ -469,7 +404,7 @@ function MapView({
     <div
       className="route-map"
       ref={ref}
-      aria-label="Illustrative map of route alternatives"
+      aria-label="Geoapify truck route geometry and Open-Meteo weather checkpoints"
     />
   );
 }
@@ -481,9 +416,64 @@ export default function RouteResults({
   trip: TripValues;
   onBack: () => void;
 }) {
-  const routes = useMemo(() => createRoutes(trip), [trip]),
-    [selected, setSelected] = useState("route1"),
-    active = routes.find((r) => r.id === selected)!;
+  const [routes, setRoutes] = useState<Route[]>([]);
+  const [selected, setSelected] = useState("route1");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchTruckRoutes(trip, controller.signal)
+      .then((response) => {
+        const normalized = normalizeRoutes(response.routes);
+        setRoutes(normalized);
+        setSelected(normalized[0]?.id ?? "route1");
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : "Route calculation failed.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [trip, retryKey]);
+
+  if (loading) {
+    return (
+      <section className="route-loading">
+        <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>
+          Edit trip
+        </Button>
+        <Title level={1}>Calculating truck routes…</Title>
+        <Text type="secondary">
+          Requesting truck-aware road geometry from Geoapify and hourly checkpoint weather from Open-Meteo.
+        </Text>
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section className="route-loading">
+        <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>
+          Edit trip
+        </Button>
+        <Title level={1}>Couldn’t calculate routes</Title>
+        <Alert type="error" showIcon title={error} />
+        <div className="route-error-actions">
+          <Button onClick={() => { setError(null); setLoading(true); setRetryKey((key) => key + 1); }}>Retry</Button>
+          <Button type="primary" onClick={onBack}>Edit trip</Button>
+        </div>
+      </section>
+    );
+  }
+
+  const active = routes.find((route) => route.id === selected) ?? routes[0];
+  if (!active) return null;
+
   return (
     <>
       <div className="results-heading">
@@ -492,6 +482,33 @@ export default function RouteResults({
         </Button>
         <Title level={1}>Route options</Title>
       </div>
+      {active.notices.length > 0 && (
+        <Alert
+          className="route-provider-notices"
+          type={active.notices.some((notice) =>
+            typeof notice === "object" && notice !== null &&
+            "severity" in notice && notice.severity === "critical"
+          ) ? "error" : "warning"}
+          showIcon
+          title={active.notices.length + " Geoapify notice(s) for the selected route"}
+          description={(
+            <ul>
+              {active.notices.map((notice, index) => {
+                const detail = typeof notice === "object" && notice !== null
+                  ? notice as { title?: unknown; code?: unknown; severity?: unknown }
+                  : {};
+                const title = detail.title ?? detail.code ?? "Provider notice";
+                return (
+                  <li key={index}>
+                    {String(title)}
+                    {detail.severity ? " (" + String(detail.severity) + ")" : ""}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        />
+      )}
       <section className="trip-summary" aria-label="Trip summary">
         <div className="trip-summary-route">
           <span className="trip-summary-label">FROM</span>
@@ -520,73 +537,53 @@ export default function RouteResults({
       <div className="results-layout">
         <section className="route-list">
           <div className="route-list-header">
-            <Title level={4}>3 route alternatives</Title>
+            <Title level={4}>
+              {routes.length} route {routes.length === 1 ? "option" : "options"}
+            </Title>
             <Text type="secondary">Select a route to highlight it</Text>
           </div>
-          {routes.map((r, i) => (
+          {routes.map((route) => (
             <Card
-              key={r.id}
+              key={route.id}
               className={
                 "route-option " +
-                (selected === r.id ? "route-option-selected" : "")
+                (selected === route.id ? "route-option-selected" : "")
               }
-              onClick={() => {
-                setSelected(r.id);
-              }}
+              onClick={() => setSelected(route.id)}
             >
               <div className="route-option-top">
                 <span
                   className="route-color-dot"
-                  style={{ background: routeColors[r.id] }}
+                  style={{ background: routeColors[route.id] ?? "#245c9b" }}
                 />
                 <div className="route-option-name">
-                  <Text strong>{r.name}</Text>
-                  <Text type="secondary">{r.description}</Text>
+                  <Text strong>{route.name}</Text>
+                  <Text type="secondary">{route.description}</Text>
                 </div>
-                {i === 0 && <Tag color="blue">Recommended</Tag>}
               </div>
               <div className="route-metrics">
                 <div>
                   <Text type="secondary">
                     <EnvironmentFilled /> Distance
                   </Text>
-                  <Text strong>{r.distance.toLocaleString()} mi</Text>
+                  <Text strong>{Math.round(route.distance).toLocaleString()} mi</Text>
                 </div>
                 <div>
                   <Text type="secondary">
                     <ClockCircleOutlined /> Drive time
                   </Text>
-                  <Text strong>{duration(r.hours)}</Text>
+                  <Text strong>{duration(route.hours)}</Text>
                 </div>
                 <div>
                   <Text type="secondary">
-                    <SafetyOutlined /> Risk
+                    <SafetyOutlined /> Routing
                   </Text>
-                  <Text
-                    strong
-                    style={{
-                      color:
-                        colors[
-                          r.severeMiles
-                            ? "Severe"
-                            : r.highMiles
-                              ? "High"
-                              : "Moderate"
-                        ],
-                    }}
-                  >
-                    {r.severeMiles
-                      ? "Severe"
-                      : r.highMiles
-                        ? "High"
-                        : "Moderate"}
-                  </Text>
+                  <Text strong>Truck profile</Text>
                 </div>
               </div>
               <div className="route-risk-summary">
-                <span>{r.severeMiles} severe mi</span>
-                <span>{r.highMiles} high-risk mi</span>
-                <span>{r.checkpoints.length} checkpoints</span>
+                <span>{route.checkpoints.filter((cp) => cp.weatherAvailable).length}/{route.checkpoints.length} forecasts</span>
+                <span>{route.checkpoints.filter((cp) => cp.risk === "No Travel").length} No Travel</span>
               </div>
             </Card>
           ))}
@@ -596,8 +593,7 @@ export default function RouteResults({
             <div>
               <Text strong>Route overview</Text>
               <Text type="secondary">
-                S = start · F = finish · arrows show direction · click
-                checkpoints
+                S = start · F = finish · arrows show direction · click checkpoints
               </Text>
             </div>
             <Tag color="blue">{active.name}</Tag>
@@ -614,7 +610,7 @@ export default function RouteResults({
             <div>
               <Text type="secondary">Selected route</Text>
               <Text strong>
-                {active.distance.toLocaleString()} mi · {duration(active.hours)}
+                {Math.round(active.distance).toLocaleString()} mi · {duration(active.hours)}
               </Text>
             </div>
             <div>
@@ -623,10 +619,11 @@ export default function RouteResults({
             </div>
           </div>
           <div className="map-legend">
-            {(["Low", "Moderate", "High", "Severe"] as Risk[]).map((r) => (
-              <span key={r}>
-                <i style={{ background: colors[r] }} />
-                {r}
+            <span className="map-legend-note">Forecast risk</span>
+            {(["Low", "Moderate", "High", "Severe", "No Travel"] as Risk[]).map((risk) => (
+              <span key={risk}>
+                <i style={{ background: colors[risk] }} />
+                {risk}
               </span>
             ))}
           </div>

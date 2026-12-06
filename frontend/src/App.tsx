@@ -20,6 +20,7 @@ import {
   Input,
   InputNumber,
   Select,
+  Space,
   Typography,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
@@ -148,7 +149,7 @@ function App() {
         <main className="page-content">
           {submittedTrip ? (
             <Suspense
-              fallback={<Alert type="info" message="Loading route map…" />}
+              fallback={<Alert type="info" title="Loading route map…" />}
             >
               <RouteResults
                 trip={submittedTrip as TripValues}
@@ -300,28 +301,35 @@ function App() {
                     <div className="settings-fields">
                       <Form.Item
                         label="Cargo weight"
-                        name="loadWeight"
                         extra="Weight of the cargo being carried"
-                        rules={[
-                          {
-                            required: true,
-                            message: "Enter the cargo weight.",
-                          },
-                          {
-                            type: "number",
-                            min: 1,
-                            message: "Weight must be greater than zero.",
-                          },
-                        ]}
                       >
-                        <InputNumber
-                          className="full-width"
-                          min={1}
-                          max={100000}
-                          step={500}
-                          placeholder="Enter weight"
-                          addonAfter="lb"
-                        />
+                        <Space.Compact className="full-width">
+                          <Form.Item
+                            name="loadWeight"
+                            noStyle
+                            rules={[
+                              {
+                                required: true,
+                                message: "Enter the cargo weight.",
+                              },
+                              {
+                                type: "number",
+                                min: 1,
+                                message: "Weight must be greater than zero.",
+                              },
+                            ]}
+                          >
+                            <InputNumber
+                              className="full-width"
+                              min={1}
+                              max={100000}
+                              step={500}
+                              placeholder="Enter weight"
+                              style={{ width: "100%" }}
+                            />
+                          </Form.Item>
+                          <Input value="lb" readOnly aria-label="Weight unit" style={{ width: 56 }} />
+                        </Space.Compact>
                       </Form.Item>
                       <Form.Item
                         label="Weather checkpoint spacing"
@@ -335,7 +343,7 @@ function App() {
                         ]}
                       >
                         <Select
-                          suffixIcon={<FieldTimeOutlined />}
+                          suffix={<FieldTimeOutlined />}
                           options={[
                             { value: 10, label: "Every 10 miles" },
                             { value: 25, label: "Every 25 miles" },
@@ -350,7 +358,7 @@ function App() {
                         className="location-error"
                         type="error"
                         showIcon
-                        message={locationError}
+                        title={locationError}
                       />
                     )}
                     <Button
@@ -363,39 +371,13 @@ function App() {
                     >
                       {geocoding
                         ? "Finding locations…"
-                        : "View demo route options"}{" "}
+                        : "Calculate truck routes"}{" "}
                       {!geocoding && <span className="button-arrow">→</span>}
                     </Button>
                   </Form>
                 </Card>
               </div>
-              <Alert
-                className="risk-note"
-                type="info"
-                showIcon
-                message={
-                  <span>
-                    Location search by{" "}
-                    <a
-                      href="https://open-meteo.com/en/docs/geocoding-api"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open-Meteo
-                    </a>
-                    , with location data based on{" "}
-                    <a
-                      href="https://www.geonames.org/"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      GeoNames
-                    </a>
-                    . Route lines, distances, checkpoints, and weather remain
-                    illustrative demo data, not navigation or forecasts.
-                  </span>
-                }
-              />
+
             </>
           )}
         </main>

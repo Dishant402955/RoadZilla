@@ -1,0 +1,107 @@
+import type { TripValues } from "./RouteResults";
+
+export type RoutedPath = {
+  id: string;
+  name: string;
+  description: string;
+  distanceMiles: number;
+  durationSeconds: number;
+  coordinates: [number, number][];
+  notices: unknown[];
+  checkpoints: WeatherCheckpoint[];
+};
+
+export type WeatherCheckpoint = {
+  id: number;
+  mile: number;
+  coordinate: [number, number];
+  arrivalTime: string;
+  weatherAvailable: boolean;
+  weatherSource: string | null;
+  weatherDescription: string;
+  windMph: number | null;
+  windGustMph: number | null;
+  rainInPerHour: number | null;
+  snowInPerHour: number | null;
+  temperatureF: number | null;
+  precipitationProbability: number | null;
+  weatherCode: number | null;
+  risk: "Low" | "Moderate" | "High" | "Severe" | "No Travel" | null;
+  weatherError: string | null;
+};
+
+export type RouteResponse = {
+  provider: string;
+  vehicleProfile: {
+    description: string;
+    vehicleType: string;
+    grossWeightKg: number;
+    currentWeightKg: number;
+    heightM: number;
+  };
+  routes: RoutedPath[];
+  warnings: string[];
+};
+
+const DEFAULT_API_BASE = import.meta.env.DEV ? "http://127.0.0.1:8001" : "";
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? DEFAULT_API_BASE).replace(/\/$/, "");
+
+export async function fetchTruckRoutes(
+  trip: TripValues,
+  signal?: AbortSignal,
+): Promise<RouteResponse> {
+  const departure = new Date(
+    `${trip.departureDate.format("YYYY-MM-DD")}T${trip.departureTime}:00`,
+  );
+  if (Number.isNaN(departure.getTime())) {
+    throw new Error("Departure date or time is invalid.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/api/routes/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({
+        origin: {
+          latitude: trip.originLocation.latitude,
+          longitude: trip.originLocation.longitude,
+        },
+        destination: {
+          latitude: trip.destinationLocation.latitude,
+          longitude: trip.destinationLocation.longitude,
+        },
+        departureTime: departure.toISOString(),
+        cargoWeightLb: trip.loadWeight,
+        checkpointMiles: trip.checkpointMiles,
+      }),
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error(
+      "Could not reach the RoadZilla routing backend. Start the backend or check VITE_API_BASE_URL.",
+    );
+  }
+
+  const payload = (await response.json().catch(() => null)) as
+    | RouteResponse
+    | { error?: string }
+    | null;
+  if (!response.ok) {
+    const message =
+      payload && "error" in payload && payload.error
+        ? payload.error
+        : `Route request failed (HTTP ${response.status}).`;
+    throw new Error(message);
+  }
+  if (
+    !payload ||
+    !("routes" in payload) ||
+    !Array.isArray(payload.routes) ||
+    payload.routes.length === 0
+  ) {
+    throw new Error("Routing backend returned no route alternatives.");
+  }
+  return payload as RouteResponse;
+}

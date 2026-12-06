@@ -12,7 +12,7 @@ The application generates route alternatives, analyzes weather along each route,
 - React
 - TypeScript
 - Vite
-- Tailwind CSS
+- Ant Design
 - MapLibre GL JS
 - OpenFreeMap
 - IndexedDB with Dexie.js
@@ -23,9 +23,9 @@ The application generates route alternatives, analyzes weather along each route,
 - Django REST Framework
 
 ### External APIs
-- openrouteservice Geocoding API
-- openrouteservice Directions API
-- Open-Meteo Forecast API
+- Geoapify Routing API (`heavy_truck` profile and route preferences)
+- Open-Meteo Geocoding API
+- Open-Meteo Forecast API (planned)
 
 ### Hosting
 - Vercel for the frontend
@@ -34,31 +34,27 @@ The application generates route alternatives, analyzes weather along each route,
 
 ## System Architecture
 
-The frontend handles user interaction and map visualization. The Django backend performs route analysis, weather processing, risk calculations, and route recommendation.
+The frontend handles user interaction and map visualization. Django validates trip input, retrieves truck routes from Geoapify, creates route checkpoints, estimates checkpoint arrival times, and enriches them with Open-Meteo hourly weather and weather-only risk. Cargo-specific risk adjustment, risk-mile summaries, and route recommendation remain planned.
 
-The backend communicates with external routing and weather APIs. It returns the analyzed routes and checkpoint data to the frontend, which displays them on the map and saves completed analyses in the browser.
+The backend communicates with Geoapify and Open-Meteo. It returns normalized route geometry, distance, duration, vehicle-profile metadata, provider notices, checkpoint coordinates and estimated arrival times, hourly weather values, and weather-only risk. Missing weather is marked unavailable.
 
 ## External APIs
 
-### openrouteservice
+### Geoapify Routing API
 
-Used for location search and route generation.
+The Django backend calls Geoapify's Routing API with `mode=heavy_truck`. It requests `balanced`, `short`, and `less_maneuvers` route preferences, normalizes GeoJSON geometry, distance, and travel time, and deduplicates identical paths. Geoapify may return fewer than three distinct routes.
 
-The Geocoding API converts entered locations into coordinates. The Directions API provides route geometry, distance, duration, and available route alternatives.
+The key is read from the backend environment (`GEOAPIFY_API_KEY`) and is never exposed to Vite. Geoapify's fixed heavy-truck profile supports up to 40 metric tonnes and 4.1 m height; the integration does not apply exact custom width, length, axle load, or axle-count restrictions. The backend estimates current vehicle weight from the configured empty weight plus cargo payload and rejects estimated weight above 40,000 kg.
 
-The routing integration will be kept modular so the provider can be changed without rewriting the risk engine or frontend.
-
-The hosted alternative-route feature has distance limitations, and the service is not a dedicated truck-routing engine. We must validate that it can provide useful alternatives for our demonstration routes.
+Geoapify route strategies are separate API calls and consume credits. A route response is not a guarantee that every restriction is captured or that the route is safe/legal for a specific truck. Verify actual vehicle details and restrictions before driving.
 
 ### Open-Meteo
 
 Used to obtain weather forecasts for route checkpoints.
 
-The backend will request weather for checkpoint coordinates and estimated arrival times. Weather values will be converted into consistent units before risk calculations.
+The backend requests hourly weather at checkpoint coordinates and selects the nearest hourly value to each estimated arrival time. Forecasts use the Forecast API for up to 16 days; past dates use the Historical Forecast API where available (coverage from 2022). Locations are batched in groups of up to 25. Units are normalized to °F, mph, inches/hour, and percent.
 
-Requests will be batched and cached where possible to reduce API usage.
-
-Missing weather data will be marked as Unknown rather than treated as safe.
+Weather caching is not implemented yet. Missing or out-of-window weather is marked unavailable rather than treated as safe.
 
 ### MapLibre and OpenFreeMap
 
@@ -74,12 +70,12 @@ A route analysis request follows these steps:
 2. Geocode the origin and destination.
 3. Request route alternatives.
 4. Process route geometry.
-5. Generate checkpoints at the selected interval.
-6. Estimate arrival time at each checkpoint.
-7. Fetch weather for the checkpoints.
-8. Apply weather and load risk rules.
-9. Calculate route risk summaries.
-10. Rank the routes and return the results.
+5. Generate checkpoints at the selected interval (implemented).
+6. Estimate arrival time proportionally by route distance and provider duration (implemented; approximate).
+7. Fetch and normalize hourly weather at checkpoints (implemented; missing values remain unavailable).
+8. Apply weather-only threshold screening (implemented); cargo-specific adjustments remain pending.
+9. Calculate risk-mile summaries (pending).
+10. Rank routes and return a recommendation (pending).
 
 ## Checkpoints and ETA
 
@@ -91,7 +87,7 @@ Checkpoints are placed along the route at the selected interval:
 
 Each checkpoint contains its location, distance from the route start, estimated arrival time, weather data, and risk category.
 
-The initial ETA calculation will distribute the route's estimated duration proportionally by distance. This is an approximation and does not fully account for traffic changes, stops, or varying speeds.
+The ETA calculation distributes the route's estimated duration proportionally by distance. This is an approximation and does not fully account for traffic changes, stops, or varying speeds.
 
 ## Weather Risk Rules
 
@@ -109,9 +105,7 @@ The initial ETA calculation will distribute the route's estimated duration propo
 - Wind 45–54 mph and load >30,000 lb: No Travel.
 - Wind 35–44 mph and load >40,000 lb: Severe.
 
-The highest applicable risk at a checkpoint will be used as its final risk category.
-
-The backend will calculate the distance affected by each risk category.
+The highest applicable weather risk at a checkpoint is used as its current risk category. Wind gusts are used when available, otherwise sustained wind. Cargo-specific adjustments are not applied yet. Risk-mile summaries are pending.
 
 ## Route Recommendation
 
@@ -132,11 +126,12 @@ The recommendation will include an explanation of why the selected route ranked 
 |---|---|
 | `GET /api/health/` | Health check |
 | `GET /api/geocode/` | Location search |
-| `POST /api/routes/analyze/` | Analyze route alternatives |
-| `GET /api/weather/corridor/` | Weather along a route |
+| `POST /api/routes/` | Calculate truck routes and return checkpoint weather/risk |
+| `POST /api/routes/analyze/` | Planned route-analysis endpoint |
+| `GET /api/weather/corridor/` | Planned standalone corridor weather endpoint |
 | `GET /api/config/` | Application configuration |
 
-The route analysis response will include route geometry, distance, duration, checkpoints, ETAs, weather values, risk summaries, ranking, and recommendation explanation.
+The current `/api/routes/` response includes route geometry, distance, duration, checkpoints, estimated arrival times, hourly weather, and weather-only risk. Risk summaries, ranking, and recommendation explanation are not included yet.
 
 ## Browser Trip History
 
@@ -152,23 +147,21 @@ The Django backend will be deployed to Vercel using its supported Django/Python 
 
 The frontend and backend will be deployed as separate Vercel projects from the same GitHub repository.
 
-## Free-Tier Services
+## External Services and Quotas
 
-The project will use free services suitable for a non-commercial student and portfolio application:
-
-- Vercel for frontend and backend hosting
-- openrouteservice for routing and geocoding
-- Open-Meteo for weather forecasts
+- Geoapify Routing API for its fixed heavy_truck profile (API key and daily credits apply)
+- Open-Meteo for geocoding and planned forecasts
 - OpenFreeMap for map tiles
 - GitHub for source control
+- Vercel is the planned hosting target; verify its current Python/Django support and limits before deployment
 
-The application will use batching, caching, and efficient API requests to stay within provider quotas.
+Do not assume every provider is free for production use. Check current account plans and quotas before deployment.
 
 ## Limitations
 
 - Weather forecasts are estimates and do not represent live road conditions.
-- The initial routing provider is not a dedicated truck-routing engine.
-- Three route alternatives may not be available for every trip.
+- Geoapify uses a fixed heavy_truck profile; exact vehicle dimensions and axle loads are not applied. Verify actual restrictions and vehicle details.
+- Geoapify route preferences may return duplicate geometries, so fewer than three alternatives may be shown.
 - ETA estimation is approximate.
 - Browser trip history is not synchronized across devices.
 - Free hosting may have execution limits or cold starts.

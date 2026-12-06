@@ -39,7 +39,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 ### Route results and map
 
 - [x] Create mock trip and route data (clearly labeled illustrative)
-- [x] Show three route options
+- [x] Show the route options returned by the provider (up to three; fewer may be returned)
 - [x] Build the interactive MapLibre map
 - [x] Draw route alternatives and highlight the selected route
 - [x] Add risk-colored checkpoint markers and compact detail popup
@@ -63,49 +63,54 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 ## Phase 2: Backend Foundation
 
-- [ ] Create Django project
-- [ ] Add Django REST Framework
-- [ ] Add request validation
-- [ ] Add health endpoint
-- [ ] Define API response structure
-- [ ] Add routing and weather service interfaces
-- [ ] Return structured mock analysis
+- [x] Create Django project
+- [x] Add Django REST Framework
+- [x] Add request validation
+- [x] Add health endpoint
+- [x] Define API response structure
+- [x] Add server-side Geoapify heavy-truck routing service interface
+- [x] Add health endpoint and POST /api/routes/ endpoint with validation
+- [x] Return normalized real route geometry, distance, duration, and notices
 
 ## Phase 3: Core Algorithms
 
-- [ ] Process route geometry
-- [ ] Generate checkpoints at selected intervals
-- [ ] Estimate truck ETA at each checkpoint
-- [ ] Classify wind, rain, and snow risk
+- [x] Normalize Geoapify GeoJSON route geometry
+- [x] Generate checkpoints at selected intervals along route geometry
+- [x] Estimate truck ETA at each checkpoint proportionally by route duration/distance
+- [x] Classify wind, rain, and snow weather risk
 - [ ] Apply load-specific risk rules
 - [ ] Calculate risk miles and route summaries
 - [ ] Rank routes using the agreed priority order
-- [ ] Add unit tests for thresholds, load rules, and route ranking
+- [x] Add unit tests for weather threshold boundaries
+- [ ] Add unit tests for load rules and route ranking
 
 ## Phase 4: External API Integration
 
 - [x] Connect Open-Meteo geocoding in the frontend (city/town/postal-code lookup)
-- [ ] Request route alternatives from openrouteservice
-- [ ] Connect Open-Meteo forecasts
-- [ ] Request weather for checkpoint locations and ETAs
-- [ ] Add batching and caching
-- [ ] Add timeouts, error handling, and unit normalization
+- [x] Request Geoapify heavy-truck route strategies
+- [x] Connect Open-Meteo hourly forecasts
+- [x] Request weather for checkpoint locations and ETAs
+- [x] Batch up to 25 checkpoint locations per request
+- [ ] Add weather caching
+- [x] Add route request timeouts, provider error handling, and distance/time unit normalization
 - [ ] Verify three useful route alternatives can be returned for demo trips
 
 ## Phase 5: Frontend and Backend Integration
 
-- [ ] Connect the frontend to the Django API
-- [ ] Replace mock route/weather services with API responses
-- [ ] Verify loading and error states
-- [ ] Verify route selection and checkpoint details
+- [x] Connect the frontend to the Django route endpoint
+- [x] Replace mock route geometry, distance, and drive time with Geoapify API responses
+- [x] Replace sample checkpoint weather/risk with forecast-backed weather-only screening
+- [x] Add frontend route loading, retry, and error states
+- [x] Verify route selection and checkpoint detail behavior in code/tests
+- [ ] Complete browser visual QA of route results
 - [ ] Verify forecast slider and heatmap
 - [ ] Verify saving and reopening trips
 
 ## Phase 6: Testing and Performance
 
-- [ ] Test risk threshold boundaries
-- [ ] Test API request and response validation
-- [ ] Test external API failure cases
+- [x] Test weather risk threshold boundaries
+- [x] Test API request and response validation
+- [x] Test provider configuration, timeout, authentication, and rate-limit failures
 - [ ] Test trips with many checkpoints
 - [ ] Test route recommendation correctness
 - [ ] Check map rendering performance
@@ -226,11 +231,19 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - Updated README and checklist to distinguish real geocoded positions from still-illustrative route geometry, distances, checkpoints, and weather.
 - Production build, lint, and `git diff --check` passed. The existing large-chunk warning remains non-blocking.
 
+### 2026-12-06 — Geoapify heavy-truck routing integration
+
+- Switched the route provider to Geoapify Routing API using the fixed `heavy_truck` profile.
+- Added backend-only `GEOAPIFY_API_KEY`, three route preference requests, GeoJSON normalization, route deduplication, and provider error handling.
+- Documented the profile limitations: 40 metric tonnes / 4.1 m height; exact dimensions and axle restrictions are not configurable.
+- Added a backend guard for estimated gross weight above 40,000 kg and clarified that route strategies may produce fewer than three distinct routes.
+- Live routing still requires a configured Geoapify key. Backend tests, frontend lint/build, and `git diff --check` must pass before this milestone is considered complete.
+
 ### Next implementation milestone
 
-1. Replace illustrative route curves with real road-route geometry and alternatives from a provider; confirm truck-routing suitability before using it for truck recommendations.
-2. Generate checkpoints along real route geometry and compute ETA from trip departure and route progress.
-3. Connect weather forecasts at checkpoint coordinates/ETAs, then implement risk scoring and route ranking with unit tests.
-4. Add end-to-end checks; only then treat results as data-backed rather than illustrative.
+1. Implement cargo-specific risk adjustments, risk-mile summaries, route ranking, and recommendation with unit tests.
+2. Add weather caching and test large checkpoint batches / forecast-window edges.
+3. Complete browser visual QA for weather popups, unavailable forecasts, and No Travel markers.
+4. Add end-to-end checks before treating route risk recommendations as data-backed.
 
 Current map visuals are still prototype data. Do not use them for real-world dispatch or safety decisions.

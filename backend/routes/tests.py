@@ -1,0 +1,181 @@
+import os
+from unittest.mock import patch
+
+import requests
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from .geoapify_routing import (
+    RoutingConfigurationError,
+    RoutingProviderError,
+    calculate_truck_routes,
+    normalize_geoapify_response,
+)
+
+
+def feature(coords, distance=1609.344, duration=3600):
+    return {
+        "type": "Feature",
+        "geometry": {"type": "LineString", "coordinates": coords},
+        "properties": {"distance": distance, "time": duration},
+    }
+
+
+class GeoapifyResponseTests(TestCase):
+    def test_normalizes_geojson_and_converts_distance(self):
+        route = normalize_geoapify_response(
+            {"type": "FeatureCollection", "features": [feature([[-122, 37], [-121, 38]])]},
+            "balanced",
+        )
+        self.assertEqual(route["name"], "Balanced")
+        self.assertAlmostEqual(route["distanceMiles"], 1.0)
+        self.assertEqual(route["durationSeconds"], 3600)
+        self.assertEqual(route["coordinates"][0], [-122.0, 37.0])
+
+    def test_flattens_multiline_geometry_without_duplicate_join(self):
+        route_feature = feature([[-122, 37], [-121, 38]])
+        route_feature["geometry"] = {
+            "type": "MultiLineString",
+            "coordinates": [[[-122, 37], [-121, 38]], [[-121, 38], [-120, 39]]],
+        }
+        route = normalize_geoapify_response({"features": [route_feature]}, "short")
+        self.assertEqual(route["coordinates"], [[-122, 37], [-121, 38], [-120, 39]])
+
+    def test_rejects_missing_route(self):
+        with self.assertRaises(RoutingProviderError):
+            normalize_geoapify_response({"features": []}, "balanced")
+
+
+class RoutingEndpointTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.body = {
+            "origin": {"latitude": 37.0, "longitude": -122.0},
+            "destination": {"latitude": 38.0, "longitude": -121.0},
+            "departureTime": "2026-12-07T18:00:00Z",
+            "cargoWeightLb": 25000,
+            "checkpointMiles": 25,
+        }
+
+    def test_health_endpoint(self):
+        response = self.client.get("/api/health/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "ok")
+
+    def test_non_object_json_is_rejected(self):
+        response = self.client.post("/api/routes/", [1, 2], format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_fractional_checkpoint_interval_is_rejected(self):
+        body = dict(self.body)
+        body["checkpointMiles"] = 25.5
+        response = self.client.post("/api/routes/", body, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_invalid_coordinates_are_rejected(self):
+        body = dict(self.body)
+        body["origin"] = {"latitude": 120, "longitude": -122}
+        response = self.client.post("/api/routes/", body, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_missing_geoapify_key_returns_configuration_error(self):
+        with patch.dict(os.environ, {"GEOAPIFY_API_KEY": ""}):
+            response = self.client.post("/api/routes/", self.body, format="json")
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("GEOAPIFY_API_KEY", response.json()["error"])
+
+    def test_provider_timeout_is_reported_as_504(self):
+        with patch.dict(os.environ, {"GEOAPIFY_API_KEY": "test-key"}), patch(
+            "routes.geoapify_routing.requests.get", side_effect=requests.Timeout
+        ):
+            response = self.client.post("/api/routes/", self.body, format="json")
+        self.assertEqual(response.status_code, 504)
+
+    def test_provider_auth_error_is_reported_as_configuration_error(self):
+        class FakeResponse:
+            status_code = 401
+            ok = False
+        with patch.dict(os.environ, {"GEOAPIFY_API_KEY": "test-key"}), patch(
+            "routes.geoapify_routing.requests.get", return_value=FakeResponse()
+        ):
+            response = self.client.post("/api/routes/", self.body, format="json")
+        self.assertEqual(response.status_code, 503)
+
+    def test_endpoint_returns_normalized_provider_response(self):
+        with patch("routes.views.calculate_truck_routes", return_value={"provider": "Geoapify", "routes": [{"id": "route1"}]}):
+            response = self.client.post("/api/routes/", self.body, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["routes"][0]["id"], "route1")
+
+    def test_geoapify_rate_limit_is_reported_as_429(self):
+        class FakeResponse:
+            status_code = 429
+            ok = False
+        with patch.dict(os.environ, {"GEOAPIFY_API_KEY": "test-key"}), patch(
+            "routes.geoapify_routing.requests.get", return_value=FakeResponse()
+        ):
+            response = self.client.post("/api/routes/", self.body, format="json")
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("credits", response.json()["error"])
+
+    def test_provider_requests_heavy_truck_strategies_and_deduplicates(self):
+        class FakeResponse:
+            status_code = 200
+            ok = True
+            def __init__(self, route_type, params):
+                self.route_type = route_type
+                self.params = params
+            def json(self):
+                # Standard preferences overlap. A road-location avoid request
+                # yields a third distinct geometry in this fixture.
+                if "location:" in self.params.get("avoid", ""):
+                    coords = [[-122, 37], [-121.7, 37.1], [-121.3, 37.6], [-121, 38]]
+                elif self.route_type == "short":
+                    coords = [[-122, 37], [-121.5, 37.5], [-121, 38]]
+                else:
+                    coords = [[-122, 37], [-121, 38]]
+                return {"type": "FeatureCollection", "features": [feature(coords, 5000, 600)]}
+        def fake_get(url, params, timeout):
+            return FakeResponse(params["type"], params)
+        with patch.dict(os.environ, {"GEOAPIFY_API_KEY": "test-key"}), patch(
+            "routes.geoapify_routing.requests.get", side_effect=fake_get
+        ) as get:
+            result = calculate_truck_routes(self.body)
+        self.assertGreaterEqual(get.call_count, 7)
+        self.assertEqual({call.kwargs["params"]["mode"] for call in get.call_args_list}, {"heavy_truck"})
+        self.assertEqual({call.kwargs["params"]["type"] for call in get.call_args_list}, {"balanced", "short", "less_maneuvers"})
+        self.assertTrue({"tolls", "ferries", "highways"}.issubset({call.kwargs["params"].get("avoid") for call in get.call_args_list}))
+        self.assertEqual(len(result["routes"]), 3)
+        self.assertEqual(len({tuple(tuple(point) for point in route["coordinates"]) for route in result["routes"]}), 3)
+        self.assertEqual(result["vehicleProfile"]["vehicleType"], "heavy_truck")
+        self.assertIn("fixed heavy_truck", result["vehicleProfile"]["description"])
+
+    def test_fails_instead_of_returning_fewer_than_three_distinct_routes(self):
+        class FakeResponse:
+            status_code = 200
+            ok = True
+            def json(self):
+                # Every avoid preference still returns the same road geometry.
+                return {"type": "FeatureCollection", "features": [feature([[-122, 37], [-121, 38]], 5000, 600)]}
+        with patch.dict(os.environ, {"GEOAPIFY_API_KEY": "test-key"}), patch(
+            "routes.geoapify_routing.requests.get", return_value=FakeResponse()
+        ):
+            with self.assertRaisesRegex(RoutingProviderError, "three distinct truck routes"):
+                calculate_truck_routes(self.body)
+
+    def test_rejects_estimated_gross_weight_above_40_metric_tonnes(self):
+        body = dict(self.body, cargoWeightLb=100000)
+        with patch.dict(os.environ, {"GEOAPIFY_API_KEY": "test-key"}):
+            with self.assertRaises(RoutingProviderError):
+                calculate_truck_routes(body)
+
+    def test_provider_server_error_is_sanitized(self):
+        class FakeResponse:
+            status_code = 503
+            ok = False
+        with patch.dict(os.environ, {"GEOAPIFY_API_KEY": "test-key"}), patch(
+            "routes.geoapify_routing.requests.get", return_value=FakeResponse()
+        ):
+            response = self.client.post("/api/routes/", self.body, format="json")
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("temporarily unavailable", response.json()["error"])

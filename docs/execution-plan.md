@@ -41,7 +41,9 @@ Tasks:
 - Routing service interface
 - Weather service interface
 
-**Completion criteria:** The backend accepts valid trip requests and returns structured mock analysis.
+**Current status:** Django backend and validated Geoapify heavy-truck route endpoint are implemented. Forecast analysis remains pending.
+
+**Completion criteria:** The backend returns normalized route alternatives and, after weather integration, structured forecast-backed route analysis.
 
 ## Phase 3: Core Algorithms
 
@@ -59,18 +61,20 @@ Implement:
 ## Phase 4: External API Integration
 
 Connect:
-- openrouteservice geocoding
-- openrouteservice route generation
-- Open-Meteo weather forecasts
+- Open-Meteo geocoding (implemented in the frontend)
+- Geoapify Routing API heavy-truck route generation through Django (implemented)
+- Open-Meteo hourly forecasts at route checkpoints (implemented)
 
 Add:
-- Request batching
-- Weather caching
-- API timeouts
-- Error handling
-- Weather unit normalization
+- Request batching (implemented, up to 25 locations/request)
+- Weather caching (pending)
+- API timeouts (implemented)
+- Error handling (implemented)
+- Weather unit normalization (implemented)
 
-**Completion criteria:** Real trip requests return route alternatives with weather-aware checkpoints and risk summaries.
+**Current status:** Geoapify heavy-truck routes, geometry, distance, and drive time are integrated. Backend checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. Cargo-specific risk adjustments, risk-mile summaries, route ranking, recommendation, and caching remain pending.
+
+**Completion criteria:** Real trip requests return route alternatives with forecast-backed checkpoints and risk summaries.
 
 ## Phase 5: Frontend and Backend Integration
 

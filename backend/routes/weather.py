@@ -1,0 +1,292 @@
+"""Open-Meteo checkpoint weather forecasts and route checkpoint generation."""
+from __future__ import annotations
+
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date, datetime, timedelta, timezone
+from math import atan2, cos, radians, sin, sqrt
+from typing import Any
+
+import requests
+
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+HISTORICAL_FORECAST_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
+WEATHER_TIMEOUT = (3, 12)
+MAX_LOCATIONS_PER_REQUEST = 25
+
+
+def _segment_miles(a: list[float], b: list[float]) -> float:
+    lat1, lat2 = radians(a[1]), radians(b[1])
+    dlat, dlon = radians(b[1] - a[1]), radians(b[0] - a[0])
+    h = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
+    return 3958.8 * 2 * atan2(sqrt(h), sqrt(max(0.0, 1.0 - h)))
+
+
+def _coordinate_at(coordinates: list[list[float]], cumulative: list[float], target: float) -> list[float]:
+    for index in range(1, len(cumulative)):
+        if cumulative[index] >= target:
+            span = cumulative[index] - cumulative[index - 1]
+            fraction = (target - cumulative[index - 1]) / span if span > 0 else 0.0
+            return [
+                coordinates[index - 1][0] + (coordinates[index][0] - coordinates[index - 1][0]) * fraction,
+                coordinates[index - 1][1] + (coordinates[index][1] - coordinates[index - 1][1]) * fraction,
+            ]
+    return coordinates[-1]
+
+
+def _weather_description(code: Any) -> str:
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        return "Weather conditions unavailable"
+    if code == 0:
+        return "Clear"
+    if code in (1, 2, 3):
+        return {1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast"}[code]
+    if code in (45, 48):
+        return "Fog"
+    if code in (51, 53, 55, 56, 57):
+        return "Drizzle or freezing drizzle"
+    if code in (61, 63, 65, 66, 67):
+        return "Rain or freezing rain"
+    if code in (71, 73, 75, 77, 85, 86):
+        return "Snow or snow showers"
+    if code in (80, 81, 82):
+        return "Rain showers"
+    if code in (95, 96, 99):
+        return "Thunderstorm"
+    return "Mixed weather"
+
+
+def _risk_level(wind_mph: float | None, rain_in: float | None, snow_in: float | None) -> str:
+    # Use gusts when available; these conservative thresholds are project-defined screening,
+    # not official road closure guidance.
+    wind = wind_mph if wind_mph is not None else 0.0
+    rain = rain_in if rain_in is not None else 0.0
+    snow = snow_in if snow_in is not None else 0.0
+    if wind >= 55 or rain > 1.0 or snow > 3.0:
+        return "No Travel"
+    if wind >= 45 or rain >= 0.5 or snow >= 2.0:
+        return "Severe"
+    if wind >= 35 or rain >= 0.25 or snow >= 1.0:
+        return "High"
+    if wind >= 25 or rain >= 0.10 or snow >= 0.5:
+        return "Moderate"
+    return "Low"
+
+
+def _make_checkpoint_shells(routes: list[dict[str, Any]], departure: datetime, interval_miles: int) -> list[dict[str, Any]]:
+    checkpoints: list[dict[str, Any]] = []
+    for route in routes:
+        coords = route.get("coordinates") or []
+        distance = float(route.get("distanceMiles") or 0)
+        duration_seconds = float(route.get("durationSeconds") or 0)
+        if len(coords) < 2 or distance <= 0 or duration_seconds <= 0:
+            route["checkpoints"] = []
+            route["weatherSource"] = "Open-Meteo"
+            continue
+        cumulative = [0.0]
+        for i in range(1, len(coords)):
+            cumulative.append(cumulative[-1] + _segment_miles(coords[i - 1], coords[i]))
+        geometry_distance = cumulative[-1]
+        if geometry_distance <= 0:
+            route["checkpoints"] = []
+            continue
+        targets = list(range(interval_miles, int(distance), interval_miles))
+        if not targets or distance - targets[-1] > interval_miles * 0.35:
+            targets.append(distance)
+        route_checkpoints = []
+        for index, mile in enumerate(targets, start=1):
+            coordinate = _coordinate_at(coords, cumulative, mile * geometry_distance / distance)
+            arrival = departure + timedelta(seconds=duration_seconds * mile / distance)
+            cp = {
+                "id": index,
+                "mile": int(round(mile)),
+                "coordinate": coordinate,
+                "arrivalTime": arrival.isoformat().replace("+00:00", "Z"),
+                "weatherAvailable": False,
+                "weatherSource": None,
+                "weatherDescription": "Forecast unavailable",
+                "windMph": None,
+                "windGustMph": None,
+                "rainInPerHour": None,
+                "snowInPerHour": None,
+                "temperatureF": None,
+                "precipitationProbability": None,
+                "weatherCode": None,
+                "risk": None,
+                "weatherError": None,
+            }
+            route_checkpoints.append(cp)
+            checkpoints.append({"route": route, "checkpoint": cp, "arrival": arrival})
+        route["checkpoints"] = route_checkpoints
+        route["weatherSource"] = "Open-Meteo"
+    return checkpoints
+
+
+def _forecast_source(arrival: datetime, now: datetime) -> tuple[str | None, str | None]:
+    day = arrival.date()
+    today = now.date()
+    if day >= today and day <= today + timedelta(days=15) and arrival >= now - timedelta(hours=1):
+        return FORECAST_URL, "Forecast"
+    if date(2022, 1, 1) <= day < today or arrival < now - timedelta(hours=1):
+        return HISTORICAL_FORECAST_URL, "Archived forecast"
+    return None, None
+
+
+def _parse_api_locations(payload: Any, expected: int) -> list[dict[str, Any]]:
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict) and expected == 1:
+        return [payload]
+    raise ValueError("Unexpected Open-Meteo multi-location response")
+
+
+def _nearest_hour_index(times: list[str], arrival: datetime) -> int | None:
+    best_index = None
+    best_delta = None
+    for index, value in enumerate(times):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            delta = abs((parsed.astimezone(timezone.utc) - arrival).total_seconds())
+        except (TypeError, ValueError):
+            continue
+        if best_delta is None or delta < best_delta:
+            best_delta, best_index = delta, index
+    # Don't assign a forecast more than 90 minutes away from the estimated arrival.
+    return best_index if best_delta is not None and best_delta <= 90 * 60 else None
+
+
+def _number(hourly: dict[str, Any], key: str, index: int) -> float | None:
+    values = hourly.get(key)
+    if not isinstance(values, list) or index >= len(values) or values[index] is None:
+        return None
+    try:
+        value = float(values[index])
+    except (TypeError, ValueError):
+        return None
+    return value if value == value and abs(value) != float("inf") else None
+
+
+def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, interval_miles: int) -> dict[str, Any]:
+    """Add real checkpoint locations/arrival estimates and Open-Meteo values.
+
+    Weather-provider failures are non-fatal: route geometry remains usable and
+    checkpoints explicitly report unavailable weather rather than fake values.
+    """
+    try:
+        departure = datetime.fromisoformat(departure_time.replace("Z", "+00:00"))
+        if departure.tzinfo is None:
+            departure = departure.replace(tzinfo=timezone.utc)
+        departure = departure.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        for route in routes:
+            route["checkpoints"] = []
+        return {"provider": "Open-Meteo", "status": "unavailable", "message": "Invalid departure time."}
+
+    entries = _make_checkpoint_shells(routes, departure, interval_miles)
+    now = datetime.now(timezone.utc)
+    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    for entry in entries:
+        url, source = _forecast_source(entry["arrival"], now)
+        if not url:
+            entry["checkpoint"]["weatherError"] = "Outside Open-Meteo's available forecast/archive window."
+            continue
+        entry["checkpoint"]["weatherSource"] = source
+        grouping_day = entry["arrival"].date().isoformat() if url == HISTORICAL_FORECAST_URL else "future-window"
+        grouped[(url, grouping_day, source)].append(entry)
+
+    provider_failed = False
+
+    def fetch_weather_batch(url: str, day: str, source: str, batch: list[dict[str, Any]]):
+        params = {
+            "latitude": ",".join(f"{e['checkpoint']['coordinate'][1]:.6f}" for e in batch),
+            "longitude": ",".join(f"{e['checkpoint']['coordinate'][0]:.6f}" for e in batch),
+            "hourly": "temperature_2m,precipitation_probability,rain,snowfall,wind_speed_10m,wind_gusts_10m,weather_code",
+            "temperature_unit": "fahrenheit",
+            "wind_speed_unit": "mph",
+            "precipitation_unit": "inch",
+            "timezone": "UTC",
+        }
+        if url == FORECAST_URL:
+            params["forecast_days"] = 16
+        else:
+            params["start_hour"] = f"{day}T00:00"
+            params["end_hour"] = f"{(date.fromisoformat(day) + timedelta(days=1)).isoformat()}T00:00"
+        try:
+            response = requests.get(url, params=params, timeout=WEATHER_TIMEOUT)
+            if not response.ok:
+                raise requests.RequestException(f"Open-Meteo HTTP {response.status_code}")
+            locations = _parse_api_locations(response.json(), len(batch))
+            if len(locations) != len(batch):
+                raise ValueError("Open-Meteo returned a mismatched location count")
+            return batch, locations, None
+        except (requests.RequestException, ValueError, TypeError):
+            return batch, None, "Weather provider did not return usable forecast data."
+
+    # Weather batches are independent too. Bound concurrency to avoid flooding
+    # Open-Meteo while overlapping network latency for long cross-country trips.
+    batch_jobs = []
+    for (url, day, source), day_entries in grouped.items():
+        for offset in range(0, len(day_entries), MAX_LOCATIONS_PER_REQUEST):
+            batch_jobs.append((url, day, source, day_entries[offset:offset + MAX_LOCATIONS_PER_REQUEST]))
+
+    batch_results = []
+    with ThreadPoolExecutor(max_workers=min(6, max(1, len(batch_jobs)))) as executor:
+        futures = [executor.submit(fetch_weather_batch, url, day, source, batch)
+                   for url, day, source, batch in batch_jobs]
+        for future in as_completed(futures):
+            batch_results.append(future.result())
+
+    for batch, locations, batch_error in batch_results:
+        if batch_error:
+            provider_failed = True
+            for entry in batch:
+                entry["checkpoint"]["weatherError"] = batch_error
+            continue
+
+        for entry, location in zip(batch, locations):
+            cp = entry["checkpoint"]
+            source = cp.get("weatherSource")
+            hourly = location.get("hourly") if isinstance(location, dict) else None
+            times = hourly.get("time") if isinstance(hourly, dict) else None
+            if not isinstance(times, list):
+                cp["weatherError"] = "Hourly forecast data is unavailable for this checkpoint."
+                provider_failed = True
+                continue
+            index = _nearest_hour_index(times, entry["arrival"])
+            if index is None:
+                cp["weatherError"] = "No hourly forecast close to the estimated arrival time."
+                continue
+            wind = _number(hourly, "wind_speed_10m", index)
+            gust = _number(hourly, "wind_gusts_10m", index)
+            rain = _number(hourly, "rain", index)
+            snowfall_cm = _number(hourly, "snowfall", index)
+            snow_inches = snowfall_cm / 2.54 if snowfall_cm is not None else None
+            code = _number(hourly, "weather_code", index)
+            cp.update({
+                "weatherAvailable": True,
+                "weatherSource": source,
+                "weatherDescription": _weather_description(code),
+                "windMph": wind,
+                "windGustMph": gust,
+                "rainInPerHour": rain,
+                "snowInPerHour": snow_inches,
+                "temperatureF": _number(hourly, "temperature_2m", index),
+                "precipitationProbability": _number(hourly, "precipitation_probability", index),
+                "weatherCode": int(code) if code is not None else None,
+                "risk": _risk_level(gust if gust is not None else wind, rain, snow_inches),
+                "weatherError": None,
+            })
+
+    available = sum(1 for entry in entries if entry["checkpoint"].get("weatherAvailable"))
+    return {
+        "provider": "Open-Meteo",
+        "status": "available" if available == len(entries) and entries else "partial" if available else "unavailable",
+        "availableCheckpoints": available,
+        "totalCheckpoints": len(entries),
+        "message": "Weather is matched to the nearest hourly forecast using estimated arrival times. Forecasts are not road-condition observations." if available else "Weather forecasts could not be retrieved for these checkpoints.",
+        "providerFailure": provider_failed,
+    }

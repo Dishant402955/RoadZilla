@@ -1,6 +1,6 @@
 # RoadZilla
 
-RoadZilla helps truck drivers choose safer routes by considering weather conditions, load weight, and travel time.
+RoadZilla is a truck-route comparison prototype that is being built to combine truck routing, weather conditions, cargo load, and travel time.
 
 ## What the application does
 
@@ -10,11 +10,11 @@ Enter the trip details:
 - Departure date and time
 - Load weight
 
-The frontend provides live place autocomplete and geocodes origin/destination with the Open-Meteo Geocoding API. Selecting a suggestion retains its coordinates and places the trip on the map; manually entered places are geocoded on submit. The three route options, route lines, distances, checkpoints, and weather values are still illustrative mock data. No road-routing or forecast API is called, so these results are not navigation or real forecasts.
+The frontend provides live place autocomplete and geocodes origin/destination with the Open-Meteo Geocoding API. Selecting a suggestion retains its coordinates and places the trip on the map; manually entered places are geocoded on submit. Route geometry, route distance, and drive time come from Geoapify Routing API using its fixed `heavy_truck` profile through a server-side Django endpoint. The backend requests balanced, short, and fewer-maneuvers strategies, then removes duplicate geometries; fewer than three distinct routes may be returned. The backend generates checkpoints along the returned road geometry, estimates arrival time by distributing route duration proportionally by distance, and requests hourly Open-Meteo weather at each checkpoint. Wind, gusts, rain, snowfall, temperature, precipitation probability, weather code, and threshold-based weather risk are returned with the route. Weather requests are batched by up to 25 coordinates. Forecasts are available up to 16 days ahead; past departures use Open-Meteo's archived forecast service where available (coverage from 2022). Missing/out-of-window weather is explicitly marked unavailable rather than treated as safe.
 
-The application classifies weather conditions into five risk levels: Low, Moderate, High, Severe, and No Travel. It considers wind speed, rainfall intensity, snowfall intensity, and the truck's load weight when determining checkpoint risk.
+The weather-only risk screen classifies conditions into Low, Moderate, High, Severe, and No Travel using the thresholds below. It uses forecast wind gusts when available, otherwise sustained wind, plus hourly rain and snowfall. Cargo-specific risk adjustments, risk-mile summaries, route ranking, and route recommendations are not implemented yet.
 
-RoadZilla compares the available routes and recommends the safest option using these priorities, in order:
+Once forecast data and the risk engine are connected, RoadZilla will compare routes using these priorities, in order:
 
 1. Fewest Severe-risk miles
 2. Fewest High-risk miles
@@ -23,16 +23,9 @@ RoadZilla compares the available routes and recommends the safest option using t
 
 ## What the driver can see
 
-The prototype presents route options on a map, including:
+The route-results screen shows Geoapify truck-route alternatives, distance and drive time, and Open-Meteo hourly weather at route checkpoints matched to estimated arrival times. Checkpoint popups show weather values, forecast source, and weather-only risk. Forecast-backed route comparison/ranking, cargo-specific risk adjustments, risk-mile summaries, recommendation, heatmap, and the 0–48-hour forecast slider are still planned.
 
-- All available routes and the recommended route
-- Weather checkpoints along each route
-- Checkpoint risk levels and estimated arrival times
-- Route summaries, including weather-risk exposure and travel time
-- A weather heatmap along the trip corridor
-- A forecast slider covering the next 0–48 hours
-
-The planned goal is to help truck drivers compare routes and understand weather-related risks. The current prototype is for UI review only, not dispatch or safety decisions.
+RoadZilla is a student prototype for route comparison, not dispatch software or certified truck navigation. Forecasts are not observations of road conditions, checkpoint ETAs are proportional estimates, and weather risk thresholds are screening logic rather than official closure guidance. Verify official advisories and vehicle restrictions before driving.
 
 ## Weather risk thresholds
 
@@ -50,7 +43,7 @@ The planned goal is to help truck drivers compare routes and understand weather-
 
 ## Technology
 
-The frontend is React + TypeScript + Vite, with Ant Design and MapLibre GL JS. A Django REST API and external routing/geocoding/weather integrations are planned but not yet implemented.
+The frontend is React + TypeScript + Vite, with Ant Design and MapLibre GL JS. The backend is Django + Django REST Framework and proxies Geoapify truck routing and Open-Meteo checkpoint weather. Provider requests stay server-side; Open-Meteo geocoding remains in the frontend.
 
 ## Frontend UI conventions
 
@@ -72,6 +65,31 @@ To verify a production build:
 npm run build
 ```
 
+## Backend Setup (Geoapify Truck Routing)
+
+1. Create a free Geoapify project at <https://myprojects.geoapify.com/> and copy an API key with **Routing API** access. The key is for the Geoapify Routing API, not the Geocoding API.
+2. Set up the backend:
+
+```bash
+cd backend
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+cp .env.example .env
+```
+
+3. Open `backend/.env` and set `GEOAPIFY_API_KEY` to your key. Also set a strong `DJANGO_SECRET_KEY`. Never put the Geoapify key in `frontend/.env`, a `VITE_` variable, or browser code.
+4. Start Django:
+
+```bash
+.venv/bin/python manage.py runserver 127.0.0.1:8000
+```
+
+5. In another terminal, run the frontend. Set `VITE_API_BASE_URL=http://127.0.0.1:8000` in `frontend/.env.local` if using a different backend address.
+
+The integration uses Geoapify's fixed `heavy_truck` profile (maximum 40 metric tonnes and 4.1 m height). It does **not** send custom width, length, axle load, or axle count restrictions. The backend estimates current weight as the configured empty truck weight plus the entered cargo payload and rejects a request above the configured gross vehicle weight or 40,000 kg. Default empty weight is an estimate, so configure it for the intended vehicle. This is a prototype route aid, not certified navigation or a guarantee of legal passage.
+
+The backend requests three route preferences (`balanced`, `short`, `less_maneuvers`) and removes duplicate geometries. Geoapify can return identical routes for different preferences, so the app may show fewer than three alternatives. Each preference is a separate Routing API request and uses credits.
+
 ## Technical Documentation
 
 - [System Architecture](docs/architecture.md)
@@ -79,7 +97,8 @@ npm run build
 
 ## Current prototype status
 
-- Implemented: trip form, selectable illustrative route cards, MapLibre basemap, route overlay, start/finish markers, direction arrows, risk-colored checkpoints, and checkpoint detail popup.
+- Implemented: trip form, Geoapify heavy-truck route alternatives and geometry, provider distance/drive time, MapLibre route overlay, start/finish markers, direction arrows, selectable route cards, backend checkpoint generation and proportional ETA, batched Open-Meteo hourly weather, and weather-only checkpoint risk thresholds.
 - Implemented: origin/destination geocoding with Open-Meteo, coordinate-based map placement, and location-search error/loading states.
-- Not implemented yet: real road/truck routing, live forecast retrieval, backend API, weather heatmap, forecast timeline, and saved trip history.
-- Next milestone: real road-route geometry and alternatives from a provider with appropriate truck-routing support, followed by checkpoint ETA/weather integration. See [the implementation checklist](docs/implementation-checklist.md) and [execution plan](docs/execution-plan.md).
+- Implemented: Django route endpoint with server-side Geoapify API key, fixed heavy-truck profile, route alternatives, response validation, and provider error handling.
+- Not implemented yet: cargo-specific risk adjustments, risk-mile summaries, route ranking/recommendation, weather heatmap, forecast timeline, weather caching, and saved trip history.
+- Live Geoapify routing requires `GEOAPIFY_API_KEY` in `backend/.env`. Open-Meteo forecast endpoints currently require no API key for this prototype. See [the implementation checklist](docs/implementation-checklist.md) and [execution plan](docs/execution-plan.md).

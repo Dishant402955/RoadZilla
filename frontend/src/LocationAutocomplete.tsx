@@ -60,9 +60,14 @@ export function LocationAutocomplete({
     [],
   );
 
-  const autoCompleteOptions = options
+  const uniqueLocations = new Map<string, GeocodedLocation>();
+  options
     .filter((location) => location.query === value.trim())
-    .map((location) => ({
+    .forEach((location) => {
+      if (!uniqueLocations.has(location.name)) uniqueLocations.set(location.name, location);
+    });
+
+  const autoCompleteOptions = Array.from(uniqueLocations.values()).map((location) => ({
       value: location.name,
       label: (
         <div className="location-option">
