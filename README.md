@@ -1,0 +1,50 @@
+# RoadZilla
+
+RoadZilla helps truck drivers choose safer routes by considering weather conditions, load weight, and travel time.
+
+## What the application does
+
+Enter the trip details:
+- Origin and destination
+- Departure date and time
+- Load weight
+
+RoadZilla generates three route options using a routing service. For each route, it checks weather conditions along the journey at configurable intervals of 10, 25, or 50 miles. Weather is evaluated using the truck's estimated arrival time at each checkpoint.
+
+The application classifies weather conditions into five risk levels: Low, Moderate, High, Severe, and No Travel. It considers wind speed, rainfall intensity, snowfall intensity, and the truck's load weight when determining checkpoint risk.
+
+RoadZilla compares the available routes and recommends the safest option using these priorities, in order:
+1. Fewest Severe-risk miles
+2. Fewest High-risk miles
+3. Lowest average risk
+4. Shortest travel time
+
+## What the driver can see
+
+The application presents the route options on a map, including:
+- All available routes and the recommended route
+- Weather checkpoints along each route
+- Checkpoint risk levels and estimated arrival times
+- Route summaries, including weather-risk exposure and travel time
+- A weather heatmap along the trip corridor
+- A forecast slider covering the next 0–48 hours
+
+The goal is to make it easier for truck drivers to compare routes and understand weather-related risks before and during trip planning.
+
+## Weather risk thresholds
+
+| Condition | Low | Moderate | High | Severe | No Travel |
+|---|---:|---:|---:|---:|---:|
+| Wind | <25 mph | 25–34 mph | 35–44 mph | 45–54 mph | ≥55 mph |
+| Rain | <0.10 in/hr | 0.10–0.25 | 0.25–0.50 | 0.50–1.00 | >1.00 |
+| Snow | <0.5 in/hr | 0.5–1.0 | 1.0–2.0 | 2.0–3.0 | >3.0 |
+
+## Load-based risk rules
+
+- Wind speed of 55 mph or higher means No Travel for any load.
+- Wind speed of 45–54 mph means No Travel when the load is greater than 30,000 lb.
+- Wind speed of 35–44 mph means Severe risk when the load is greater than 40,000 lb.
+
+## Technology
+
+The application is planned as a React frontend and Django backend, with third-party services used for routing, geocoding, and weather data.
