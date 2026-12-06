@@ -944,3 +944,35 @@ a {
   font-weight: 700;
   pointer-events: none;
 }
+
+.location-error {
+  margin-bottom: 16px;
+}
+
+.location-option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 3px 0;
+  white-space: normal;
+}
+.location-option-name {
+  color: #253447;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.location-option-coordinates {
+  color: #8491a0;
+  font-size: 11px;
+  line-height: 1.3;
+}
+.location-search-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #697586;
+}
+.location-autocomplete .ant-select-selector {
+  min-height: 42px;
+}

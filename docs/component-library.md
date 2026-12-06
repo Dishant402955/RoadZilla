@@ -18,7 +18,7 @@ The trip-planning screen uses:
 - Typography for page titles, supporting text, and labels
 - Card for the journey-details surface
 - Form and Form.Item for validation and field layout
-- AutoComplete for origin and destination suggestions
+- Input for origin and destination queries, resolved through Open-Meteo geocoding on submit
 - Input and InputNumber for time and numeric fields
 - DatePicker for departure date
 - Select for checkpoint interval
@@ -49,6 +49,12 @@ Official references:
 - Ant Design components: https://ant.design/components/overview/
 - Ant Design theme customization: https://ant.design/docs/react/customize-theme/
 - Ant Design icons: https://ant.design/components/icon/
+
+## Geocoding
+
+The frontend uses the Open-Meteo Geocoding API for city/town and postal-code lookup (not street-address geocoding). No API key is configured. Location fields provide live autocomplete after two characters, debounced by 350 ms with cancelled stale requests. Selecting a result retains its coordinates; manual text is geocoded on submit. Keep its network failures, timeouts, and no-result response visible to the user. Attribute the service to Open-Meteo and link to GeoNames for the underlying location data. Geocoding only provides place coordinates; it does not provide road routes or truck restrictions.
+
+Reference: https://open-meteo.com/en/docs/geocoding-api
 
 ## Maps
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { GeocodedLocation } from "./geocoding";
 import {
   Map as MapLibreMap,
   NavigationControl,
@@ -20,6 +21,8 @@ export type TripValues = {
   checkpointMiles: number;
   departureDate: { format: (format: string) => string };
   departureTime: string;
+  originLocation: GeocodedLocation;
+  destinationLocation: GeocodedLocation;
 };
 type Risk = "Low" | "Moderate" | "High" | "Severe";
 type Checkpoint = {
@@ -51,23 +54,6 @@ const routeColors: Record<string, string> = {
   route1: "#245c9b",
   route2: "#7c63b6",
   route3: "#2b8a78",
-};
-const city: Record<string, [number, number]> = {
-  "Seattle, WA": [-122.332, 47.606],
-  "Portland, OR": [-122.677, 45.523],
-  "San Francisco, CA": [-122.419, 37.775],
-  "Los Angeles, CA": [-118.244, 34.052],
-  "Phoenix, AZ": [-112.074, 33.448],
-  "Denver, CO": [-104.99, 39.739],
-  "Dallas, TX": [-96.797, 32.777],
-  "Houston, TX": [-95.37, 29.76],
-  "Austin, TX": [-97.743, 30.267],
-  "Chicago, IL": [-87.63, 41.878],
-  "Atlanta, GA": [-84.388, 33.749],
-  "New York, NY": [-74.006, 40.713],
-  "Nashville, TN": [-86.782, 36.163],
-  "Kansas City, MO": [-94.579, 39.1],
-  "Charlotte, NC": [-80.843, 35.227],
 };
 function line(
   a: [number, number],
@@ -110,8 +96,14 @@ function at(points: [number, number][], t: number): [number, number] {
   return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
 }
 function createRoutes(trip: TripValues): Route[] {
-  const a = city[trip.origin] || city["Seattle, WA"],
-    b = city[trip.destination] || city["Portland, OR"],
+  const a: [number, number] = [
+      trip.originLocation.longitude,
+      trip.originLocation.latitude,
+    ],
+    b: [number, number] = [
+      trip.destinationLocation.longitude,
+      trip.destinationLocation.latitude,
+    ],
     bends = [1.7, -2.8, 4],
     labels = ["Balanced route", "Lower-risk route", "Faster route"],
     details = [
@@ -188,30 +180,51 @@ function MapView({
   selected,
   origin,
   destination,
+  originLocation,
+  destinationLocation,
 }: {
   routes: Route[];
   selected: string;
   origin: string;
   destination: string;
+  originLocation: GeocodedLocation;
+  destinationLocation: GeocodedLocation;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const overlayRef = useRef<SVGSVGElement | null>(null);
   const routeRef = useRef(routes);
   const selectedRef = useRef(selected);
-  const tripRef = useRef({ origin, destination });
+  const tripRef = useRef({
+    origin,
+    destination,
+    originLocation,
+    destinationLocation,
+  });
   useEffect(() => {
     routeRef.current = routes;
     selectedRef.current = selected;
-    tripRef.current = { origin, destination };
-  }, [routes, selected, origin, destination]);
+    tripRef.current = {
+      origin,
+      destination,
+      originLocation,
+      destinationLocation,
+    };
+  }, [
+    routes,
+    selected,
+    origin,
+    destination,
+    originLocation,
+    destinationLocation,
+  ]);
 
   useEffect(() => {
     if (!ref.current || mapRef.current) return;
     const map = new MapLibreMap({
       container: ref.current,
       style: "https://tiles.openfreemap.org/styles/liberty",
-      center: [-104, 39],
+      center: routeRef.current[0]?.coordinates[0] ?? [-104, 39],
       zoom: 3,
     });
     mapRef.current = map;
@@ -399,12 +412,12 @@ function MapView({
         };
         addEndpoint(
           selectedRoute.coordinates[0],
-          tripRef.current.origin,
+          tripRef.current.originLocation.name,
           "start",
         );
         addEndpoint(
           selectedRoute.coordinates[selectedRoute.coordinates.length - 1],
-          tripRef.current.destination,
+          tripRef.current.destinationLocation.name,
           "finish",
         );
       }
@@ -482,10 +495,10 @@ export default function RouteResults({
       <section className="trip-summary" aria-label="Trip summary">
         <div className="trip-summary-route">
           <span className="trip-summary-label">FROM</span>
-          <Text strong>{trip.origin}</Text>
+          <Text strong>{trip.originLocation.name}</Text>
           <span className="trip-summary-arrow">→</span>
           <span className="trip-summary-label">TO</span>
-          <Text strong>{trip.destination}</Text>
+          <Text strong>{trip.destinationLocation.name}</Text>
         </div>
         <div className="trip-summary-details">
           <div>
@@ -594,6 +607,8 @@ export default function RouteResults({
             selected={selected}
             origin={trip.origin}
             destination={trip.destination}
+            originLocation={trip.originLocation}
+            destinationLocation={trip.destinationLocation}
           />
           <div className="map-summary">
             <div>

@@ -1,5 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import type { TripValues } from "./RouteResults";
+import { geocodeLocation, type GeocodedLocation } from "./geocoding";
+import { LocationAutocomplete } from "./LocationAutocomplete";
 const RouteResults = lazy(() => import("./RouteResults"));
 import {
   EnvironmentOutlined,
@@ -9,7 +11,6 @@ import {
 } from "@ant-design/icons";
 import {
   Alert,
-  AutoComplete,
   Button,
   Card,
   ConfigProvider,
@@ -26,24 +27,6 @@ import "antd/dist/reset.css";
 
 const { Title, Text, Paragraph } = Typography;
 
-const locationSuggestions = [
-  { value: "Seattle, WA" },
-  { value: "Portland, OR" },
-  { value: "San Francisco, CA" },
-  { value: "Los Angeles, CA" },
-  { value: "Phoenix, AZ" },
-  { value: "Denver, CO" },
-  { value: "Dallas, TX" },
-  { value: "Houston, TX" },
-  { value: "Austin, TX" },
-  { value: "Chicago, IL" },
-  { value: "Atlanta, GA" },
-  { value: "New York, NY" },
-  { value: "Nashville, TN" },
-  { value: "Kansas City, MO" },
-  { value: "Charlotte, NC" },
-];
-
 type TripFormValues = {
   origin: string;
   destination: string;
@@ -55,18 +38,73 @@ type TripFormValues = {
 
 function App() {
   const [form] = Form.useForm<TripFormValues>();
-  const [submittedTrip, setSubmittedTrip] = useState<TripFormValues | null>(
-    null,
-  );
+  const [submittedTrip, setSubmittedTrip] = useState<TripValues | null>(null);
+  const [geocoding, setGeocoding] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [selectedLocations, setSelectedLocations] = useState<{
+    origin: GeocodedLocation | null;
+    destination: GeocodedLocation | null;
+  }>({ origin: null, destination: null });
 
-  function handleSubmit(values: TripFormValues) {
-    setSubmittedTrip(values);
+  function updateLocationSelection(
+    field: "origin" | "destination",
+    value: string,
+    selected?: GeocodedLocation,
+  ) {
+    setSelectedLocations((current) => {
+      const existing = current[field];
+      const next = selected ?? (existing?.name === value ? existing : null);
+      return { ...current, [field]: next };
+    });
+    setLocationError(null);
+  }
+
+  async function handleSubmit(values: TripFormValues) {
+    setGeocoding(true);
+    setLocationError(null);
+    setSubmittedTrip(null);
+    try {
+      const [origin, destination] = await Promise.all([
+        selectedLocations.origin?.name === values.origin
+          ? Promise.resolve(selectedLocations.origin)
+          : geocodeLocation(values.origin),
+        selectedLocations.destination?.name === values.destination
+          ? Promise.resolve(selectedLocations.destination)
+          : geocodeLocation(values.destination),
+      ]);
+      if (
+        Math.abs(origin.latitude - destination.latitude) < 0.00001 &&
+        Math.abs(origin.longitude - destination.longitude) < 0.00001
+      ) {
+        setLocationError(
+          "Origin and destination resolve to the same place. Enter a more specific destination.",
+        );
+        return;
+      }
+      setSubmittedTrip({
+        ...values,
+        originLocation: origin,
+        destinationLocation: destination,
+      });
+    } catch (error) {
+      setLocationError(
+        error instanceof Error
+          ? error.message
+          : "Location search failed. Try again.",
+      );
+    } finally {
+      setGeocoding(false);
+    }
   }
 
   function swapLocations() {
     const origin = form.getFieldValue("origin");
     const destination = form.getFieldValue("destination");
     form.setFieldsValue({ origin: destination, destination: origin });
+    setSelectedLocations((current) => ({
+      origin: current.destination,
+      destination: current.origin,
+    }));
     setSubmittedTrip(null);
   }
 
@@ -163,14 +201,10 @@ function App() {
                           },
                         ]}
                       >
-                        <AutoComplete
-                          className="full-width"
-                          placeholder="Start typing a city or address"
-                          options={locationSuggestions}
-                          filterOption={(input, option) =>
-                            String(option?.value ?? "")
-                              .toLowerCase()
-                              .includes(input.toLowerCase())
+                        <LocationAutocomplete
+                          placeholder="Search city, region, or postal code"
+                          onLocationChange={(value, selected) =>
+                            updateLocationSelection("origin", value, selected)
                           }
                         />
                       </Form.Item>
@@ -216,14 +250,10 @@ function App() {
                           }),
                         ]}
                       >
-                        <AutoComplete
-                          className="full-width"
-                          placeholder="Start typing a city or address"
-                          options={locationSuggestions}
-                          filterOption={(input, option) =>
-                            String(option?.value ?? "")
-                              .toLowerCase()
-                              .includes(input.toLowerCase())
+                        <LocationAutocomplete
+                          placeholder="Search city, region, or postal code"
+                          onLocationChange={(value, selected) =>
+                            updateLocationSelection("destination", value, selected)
                           }
                         />
                       </Form.Item>
@@ -315,14 +345,26 @@ function App() {
                       </Form.Item>
                     </div>
 
+                    {locationError && (
+                      <Alert
+                        className="location-error"
+                        type="error"
+                        showIcon
+                        message={locationError}
+                      />
+                    )}
                     <Button
                       className="submit-button"
                       type="primary"
                       htmlType="submit"
                       size="large"
+                      loading={geocoding}
+                      disabled={geocoding}
                     >
-                      View demo route options{" "}
-                      <span className="button-arrow">→</span>
+                      {geocoding
+                        ? "Finding locations…"
+                        : "View demo route options"}{" "}
+                      {!geocoding && <span className="button-arrow">→</span>}
                     </Button>
                   </Form>
                 </Card>
@@ -331,7 +373,28 @@ function App() {
                 className="risk-note"
                 type="info"
                 showIcon
-                message="Demo routes are illustrative only. Real route geometry, weather forecasts, and truck-specific routing will be connected in later steps."
+                message={
+                  <span>
+                    Location search by{" "}
+                    <a
+                      href="https://open-meteo.com/en/docs/geocoding-api"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open-Meteo
+                    </a>
+                    , with location data based on{" "}
+                    <a
+                      href="https://www.geonames.org/"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      GeoNames
+                    </a>
+                    . Route lines, distances, checkpoints, and weather remain
+                    illustrative demo data, not navigation or forecasts.
+                  </span>
+                }
               />
             </>
           )}

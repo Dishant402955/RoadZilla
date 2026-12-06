@@ -25,6 +25,17 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Checkpoint interval selection (10, 25, or 50 miles)
 - [x] Basic form validation and helpful error messages
 
+### Geocoding
+
+- [x] Resolve origin and destination to coordinates with Open-Meteo Geocoding API
+- [x] Restore live place autocomplete with debounce, cancellation, and selectable geocoded results
+- [x] Reuse selected suggestion coordinates at submit; geocode manually entered values as fallback
+- [x] Remove the fixed city-coordinate table and custom-location demo fallback
+- [x] Show loading state and handle no-result, timeout, network, and HTTP errors
+- [x] Reject origin and destination resolving to the same coordinates
+- [x] Use resolved coordinates to place and fit the map
+- [x] Keep the road route and weather values explicitly labeled as illustrative
+
 ### Route results and map
 
 - [x] Create mock trip and route data (clearly labeled illustrative)
@@ -73,7 +84,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 ## Phase 4: External API Integration
 
-- [ ] Connect openrouteservice geocoding
+- [x] Connect Open-Meteo geocoding in the frontend (city/town/postal-code lookup)
 - [ ] Request route alternatives from openrouteservice
 - [ ] Connect Open-Meteo forecasts
 - [ ] Request weather for checkpoint locations and ETAs
@@ -206,12 +217,20 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Label the route as illustrative rather than turn-by-turn navigation.
 - [x] Verify frontend lint, production build, and `git diff --check`.
 
+### 2026-12-06 — Real geocoding
+
+- Added an Open-Meteo geocoding client with request timeout, network/HTTP/response handling, and a helpful no-match message.
+- Origin and destination now resolve in parallel; the fixed sample-city coordinate table and custom-location fallback were removed.
+- The map uses the returned longitude/latitude for its route endpoints and initial framing.
+- Added a submit loading state, geocoding error alert, and same-coordinate origin/destination validation.
+- Updated README and checklist to distinguish real geocoded positions from still-illustrative route geometry, distances, checkpoints, and weather.
+- Production build, lint, and `git diff --check` passed. The existing large-chunk warning remains non-blocking.
+
 ### Next implementation milestone
 
-1. Replace sample city coordinates and custom-location fallback with real geocoding and input validation.
-2. Replace illustrative route curves with real route geometry and alternatives from a routing provider; confirm truck-routing suitability before using it for truck recommendations.
-3. Generate checkpoints along real route geometry and compute ETA from trip departure and route progress.
-4. Connect weather forecasts at checkpoint coordinates/ETAs, then implement risk scoring and route ranking with unit tests.
-5. Add frontend loading/error states and end-to-end checks; only then treat results as data-backed rather than illustrative.
+1. Replace illustrative route curves with real road-route geometry and alternatives from a provider; confirm truck-routing suitability before using it for truck recommendations.
+2. Generate checkpoints along real route geometry and compute ETA from trip departure and route progress.
+3. Connect weather forecasts at checkpoint coordinates/ETAs, then implement risk scoring and route ranking with unit tests.
+4. Add end-to-end checks; only then treat results as data-backed rather than illustrative.
 
 Current map visuals are still prototype data. Do not use them for real-world dispatch or safety decisions.

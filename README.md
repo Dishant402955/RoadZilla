@@ -10,7 +10,7 @@ Enter the trip details:
 - Departure date and time
 - Load weight
 
-The current frontend prototype displays three illustrative route options and sample weather checkpoints at the selected interval. It does not yet call a geocoder, routing service, or weather API, and custom locations use a demo fallback. These map results are not real navigation or forecasts.
+The frontend provides live place autocomplete and geocodes origin/destination with the Open-Meteo Geocoding API. Selecting a suggestion retains its coordinates and places the trip on the map; manually entered places are geocoded on submit. The three route options, route lines, distances, checkpoints, and weather values are still illustrative mock data. No road-routing or forecast API is called, so these results are not navigation or real forecasts.
 
 The application classifies weather conditions into five risk levels: Low, Moderate, High, Severe, and No Travel. It considers wind speed, rainfall intensity, snowfall intensity, and the truck's load weight when determining checkpoint risk.
 
@@ -80,5 +80,6 @@ npm run build
 ## Current prototype status
 
 - Implemented: trip form, selectable illustrative route cards, MapLibre basemap, route overlay, start/finish markers, direction arrows, risk-colored checkpoints, and checkpoint detail popup.
-- Not implemented yet: real geocoding, road/truck routing, live forecast retrieval, backend API, weather heatmap, forecast timeline, and saved trip history.
-- Next milestone: real geocoding and route geometry, followed by checkpoint ETA/weather integration. See [the implementation checklist](docs/implementation-checklist.md) and [execution plan](docs/execution-plan.md).
+- Implemented: origin/destination geocoding with Open-Meteo, coordinate-based map placement, and location-search error/loading states.
+- Not implemented yet: real road/truck routing, live forecast retrieval, backend API, weather heatmap, forecast timeline, and saved trip history.
+- Next milestone: real road-route geometry and alternatives from a provider with appropriate truck-routing support, followed by checkpoint ETA/weather integration. See [the implementation checklist](docs/implementation-checklist.md) and [execution plan](docs/execution-plan.md).
