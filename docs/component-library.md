@@ -5,6 +5,7 @@
 RoadZilla uses **Ant Design (antd)** as its React component library. Use Ant Design components for common interface elements rather than creating custom controls from scratch.
 
 Installed packages:
+
 - antd: UI components and theming
 - @ant-design/icons: icons used with Ant Design
 - dayjs: date/time values used by Ant Design pickers
@@ -12,6 +13,7 @@ Installed packages:
 ## Current usage
 
 The trip-planning screen uses:
+
 - ConfigProvider for global theme tokens and component-level overrides
 - Typography for page titles, supporting text, and labels
 - Card for the journey-details surface
@@ -43,6 +45,22 @@ The trip-planning screen uses:
 5. Update this guide and the implementation checklist when the component library or conventions change.
 
 Official references:
+
 - Ant Design components: https://ant.design/components/overview/
 - Ant Design theme customization: https://ant.design/docs/react/customize-theme/
 - Ant Design icons: https://ant.design/components/icon/
+
+## Maps
+
+RoadZilla uses **MapLibre GL JS** for interactive maps and OpenFreeMap's hosted style for the current prototype.
+
+- Create and remove the map instance in a React effect; never create it during render.
+- Keep the map container at a defined height and make it responsive.
+- The current prototype projects route coordinates into an SVG overlay above the MapLibre basemap so route lines and checkpoints remain visible independently of WebGL style-layer ordering.
+- Keep route geometry and checkpoint data in application state; redraw the overlay when the map renders, resizes, or the selected route changes.
+- Use MapLibre controls for pan/zoom; SVG checkpoint dots support hover and click inspection.
+- Show clear start/finish markers and directional cues for route orientation.
+- Make the data status clear: mock geometry and mock weather must be labeled as illustrative, not real navigation or forecasts.
+- The prototype uses OpenFreeMap's public style endpoint. Review its current terms, limits, and production suitability before deployment.
+
+Reference: https://maplibre.org/maplibre-gl-js/docs/
