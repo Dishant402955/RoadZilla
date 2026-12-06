@@ -5,6 +5,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from .weather import enrich_route_weather
+from .route_analysis import rank_routes
 from .geoapify_routing import (
     RoutingConfigurationError,
     RoutingProviderError,
@@ -85,12 +86,13 @@ def route_request(request):
         return Response({"error": str(exc)}, status=502)
     weather = enrich_route_weather(result.get("routes", []), departure, checkpoint_miles)
     result["weather"] = weather
+    result["routeAnalysis"] = rank_routes(result.get("routes", []))
     if weather.get("status") != "available":
         result.setdefault("warnings", []).append(
-            "Weather data is partial or unavailable at some route checkpoints. Checkpoint weather is matched to estimated arrival time and is not a road-condition observation. Risk screening uses weather thresholds only; cargo-specific risk adjustments and route ranking are not implemented yet."
+            "Weather data is partial or unavailable at some route checkpoints. Checkpoint weather is matched to estimated arrival time and is not a road-condition observation. Route ranking and mileage summaries are weather-only; cargo-specific adjustments are not implemented yet."
         )
     else:
         result.setdefault("warnings", []).append(
-            "Checkpoint weather is from Open-Meteo and matched to estimated arrival time; it is forecast guidance, not a road-condition observation. Risk screening uses weather thresholds only; cargo-specific risk adjustments and route ranking are not implemented yet."
+            "Checkpoint weather is from Open-Meteo and matched to estimated arrival time; it is forecast guidance, not a road-condition observation. Route ranking and mileage summaries are weather-only; cargo-specific adjustments are not implemented yet."
         )
     return Response(result)

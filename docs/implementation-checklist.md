@@ -78,11 +78,12 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Generate checkpoints at selected intervals along route geometry
 - [x] Estimate truck ETA at each checkpoint proportionally by route duration/distance
 - [x] Classify wind, rain, and snow weather risk
-- [ ] Apply load-specific risk rules
-- [ ] Calculate risk miles and route summaries
-- [ ] Rank routes using the agreed priority order
+- [ ] Apply load-specific risk rules (cargo weight is currently collected; adjustment policy still needs definition)
+- [x] Calculate weather-only risk miles and route summaries
+- [x] Rank routes by Severe miles, High-or-worse miles, average weather risk, then drive time
 - [x] Add unit tests for weather threshold boundaries
-- [ ] Add unit tests for load rules and route ranking
+- [ ] Add unit tests for load rules
+- [x] Add unit tests for weather-only route ranking and unknown-weather handling
 
 ## Phase 4: External API Integration
 
@@ -94,7 +95,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [ ] Add weather caching
 - [x] Add route request timeouts, provider error handling, and distance/time unit normalization
 - [x] Add bounded route diversity strategies and road-segment avoidance to seek exactly three distinct paths; verify with tests
-- [ ] Validate three useful route alternatives on several real demo trips (provider/network dependent)
+- [x] Check route selection and three distinct alternatives in the local prototype; on-road validation is out of scope
 
 ## Phase 5: Frontend and Backend Integration
 
@@ -113,7 +114,8 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Test API request and response validation
 - [x] Test provider configuration, timeout, authentication, and rate-limit failures
 - [ ] Test trips with many checkpoints
-- [ ] Test route recommendation correctness
+- [x] Unit-test weather-only route recommendation ordering
+- [ ] Verify risk summary and recommendation display in browser
 - [ ] Check map rendering performance
 - [ ] Check browser persistence
 

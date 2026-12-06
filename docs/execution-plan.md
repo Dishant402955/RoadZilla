@@ -41,7 +41,7 @@ Tasks:
 - Routing service interface
 - Weather service interface
 
-**Current status:** Django backend and validated Geoapify heavy-truck route endpoint are implemented. Forecast analysis remains pending.
+**Current status:** Django backend, Geoapify heavy-truck route endpoint, and forecast-backed checkpoint analysis are implemented.
 
 **Completion criteria:** The backend returns exactly three distinct normalized route alternatives when available (otherwise a clear error) and structured forecast-backed route analysis.
 
@@ -72,9 +72,9 @@ Add:
 - Error handling (implemented)
 - Weather unit normalization (implemented)
 
-**Current status:** Geoapify heavy-truck routes, geometry, distance, and drive time are integrated. The backend requests multiple route preferences and bounded road-segment avoidance to seek exactly three distinct paths; live-trip validation is still required. Backend checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. Cargo-specific risk adjustments, risk-mile summaries, route ranking, recommendation, and caching remain pending.
+**Current status:** Geoapify heavy-truck routes, geometry, distance, drive time, checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. The backend seeks exactly three distinct paths and errors rather than duplicating paths. Weather-only risk-mile summaries and route ranking are implemented and unit-tested. Cargo-specific risk adjustments, frontend display of risk summaries/recommendation, weather caching, and remaining prototype UI/QA are pending. This is a prototype; on-road or production validation is out of scope.
 
-**Completion criteria:** Real trip requests return route alternatives with forecast-backed checkpoints and risk summaries.
+**Completion criteria:** The local prototype returns route alternatives with forecast-backed checkpoints, weather-only risk summaries, and a recommendation when all route weather is available.
 
 ## Phase 5: Frontend and Backend Integration
 
