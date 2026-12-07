@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SavedAnalysis } from "./tripHistory";
-import { fetchTruckRoutes, refreshSavedRouteWeather } from "./routeApi";
+import { fetchTruckRouteGeometry, refreshSavedRouteWeather } from "./routeApi";
 import { message } from "antd";
 import type { TripValues, Route } from "./routeTypes";
 import { normalizeRoutes } from "./routeUtils";
@@ -28,6 +28,8 @@ export default function RouteResults({
   const [routes, setRoutes] = useState<Route[]>([]);
   const [selected, setSelected] = useState("route1");
   const [loading, setLoading] = useState(true);
+  const [weatherLoading, setWeatherLoading] = useState(true);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const [recommendedRouteId, setRecommendedRouteId] = useState<string | null>(null);
@@ -41,32 +43,61 @@ export default function RouteResults({
 
   useEffect(() => {
     const controller = new AbortController();
-    const routeRequest = savedAnalysis
-      ? refreshSavedRouteWeather(trip, savedAnalysis.routes, controller.signal)
-      : fetchTruckRoutes(trip, controller.signal);
-    routeRequest
-      .then((response) => {
-        const normalized = normalizeRoutes(response.routes);
-        if (response.weather?.originTimezone) setOriginTimezone(response.weather.originTimezone);
-        if (response.weather?.forecastStartTime) {
-          const parsedForecastStart = new Date(response.weather.forecastStartTime).getTime();
-          if (Number.isFinite(parsedForecastStart)) setForecastStartTime(parsedForecastStart);
+    async function loadRoutesAndWeather() {
+      try {
+        let routePaths: Array<{
+          id: string; name: string; description: string; distance?: number; hours?: number;
+          distanceMiles?: number; durationSeconds?: number; coordinates: [number, number][]; notices: unknown[];
+        }>;
+        if (savedAnalysis) {
+          routePaths = savedAnalysis.routes;
+          setRoutes(savedAnalysis.routes);
+          setSelected(savedAnalysis.selectedRouteId ?? routePaths[0]?.id ?? "route1");
+          setRecommendedRouteId(savedAnalysis.recommendedRouteId ?? null);
+          setLoading(false);
+        } else {
+          const geometry = await fetchTruckRouteGeometry(trip, controller.signal);
+          routePaths = geometry.routes;
+          const normalized = normalizeRoutes(geometry.routes);
+          setRoutes(normalized);
+          setSelected(normalized[0]?.id ?? "route1");
+          setLoading(false);
         }
-        setRoutes(normalized);
-        setSelected(savedAnalysis?.selectedRouteId ?? response.routeAnalysis?.recommendedRouteId ?? normalized[0]?.id ?? "route1");
-        setRecommendedRouteId(response.routeAnalysis?.recommendedRouteId ?? savedAnalysis?.recommendedRouteId ?? null);
-        if (savedAnalysis && response.weather?.status !== "available") {
-          message.warning("Saved routes loaded, but some fresh weather is unavailable. Unknown checkpoints are not treated as safe.");
+
+        try {
+          const response = await refreshSavedRouteWeather(trip, routePaths, controller.signal);
+          const normalized = normalizeRoutes(response.routes);
+          if (response.weather?.originTimezone) setOriginTimezone(response.weather.originTimezone);
+          if (response.weather?.forecastStartTime) {
+            const parsedForecastStart = new Date(response.weather.forecastStartTime).getTime();
+            if (Number.isFinite(parsedForecastStart)) setForecastStartTime(parsedForecastStart);
+          }
+          setRoutes(normalized);
+          setSelected((current) => {
+            if (savedAnalysis && normalized.some((route) => route.id === current)) return current;
+            return response.routeAnalysis?.recommendedRouteId ?? normalized[0]?.id ?? "route1";
+          });
+          setRecommendedRouteId(response.routeAnalysis?.recommendedRouteId ?? savedAnalysis?.recommendedRouteId ?? null);
+          if (savedAnalysis && response.weather?.status !== "available") {
+            message.warning("Saved routes loaded, but some fresh weather is unavailable. Unknown checkpoints are not treated as safe.");
+          }
+        } catch (reason) {
+          if (!controller.signal.aborted) {
+            setWeatherError(reason instanceof Error ? reason.message : "Weather calculation failed.");
+          }
+        } finally {
+          if (!controller.signal.aborted) setWeatherLoading(false);
         }
-      })
-      .catch((reason: unknown) => {
+      } catch (reason) {
         if (!controller.signal.aborted) {
           setError(reason instanceof Error ? reason.message : "Route calculation failed.");
+          setLoading(false);
+          setWeatherLoading(false);
         }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
+      }
+    }
+
+    void loadRoutesAndWeather();
     return () => controller.abort();
   }, [trip, retryKey, savedAnalysis]);
 
@@ -94,9 +125,9 @@ export default function RouteResults({
     });
   }, [loading, error, routes, selected, recommendedRouteId, forecastHour, forecastStartTime, trip, analysisId, onAutoSave]);
 
-  if (loading || error) {
+  if ((loading && routes.length === 0) || (error && routes.length === 0)) {
     return <RouteRequestStatus loading={loading} error={error} saved={Boolean(savedAnalysis)} onBack={onBack}
-      onRetry={() => { setError(null); setLoading(true); setRetryKey((key) => key + 1); }} />;
+      onRetry={() => { setError(null); setWeatherError(null); setWeatherLoading(true); setRoutes([]); setLoading(true); setRetryKey((key) => key + 1); }} />;
   }
 
   const active = routes.find((route) => route.id === selected) ?? routes[0];
@@ -109,10 +140,12 @@ export default function RouteResults({
     <>
       <RouteResultsHeader saved={Boolean(savedAnalysis)} onBack={onBack} notices={active.notices} />
       <TripSummary trip={trip} />
+      {weatherLoading && <div className="weather-progress" role="status">Routes are ready. Calculating checkpoint weather, arrival-time forecasts and cargo-aware risk…</div>}
+      {weatherError && <div className="weather-progress weather-progress-error" role="status">Routes are available, but weather could not be calculated: {weatherError} <button type="button" onClick={() => { setWeatherError(null); setWeatherLoading(true); setRoutes([]); setLoading(true); setRetryKey((key) => key + 1); }}>Retry calculation</button></div>}
       <div className="results-layout">
         <RouteList routes={routes} selected={selected} recommendedRouteId={recommendedRouteId} onSelect={setSelected} />
         <MapPanel active={active} forecastRoutes={forecastRoutes} trip={trip} selected={selected}
-          recommendedRouteId={recommendedRouteId} forecastHour={forecastHour} forecastDateLabel={forecastDateLabel}
+          recommendedRouteId={recommendedRouteId} weatherLoading={weatherLoading} forecastHour={forecastHour} forecastDateLabel={forecastDateLabel}
           onForecastChange={setForecastHour} />
       </div>
     </>

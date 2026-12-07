@@ -96,6 +96,19 @@ class RoutingEndpointTests(TestCase):
             self.assertEqual(len(response.json()["routes"]), 3)
             self.assertEqual(response.json()["weather"]["status"], "available")
 
+        def test_geometry_endpoint_returns_routes_without_waiting_for_weather(self):
+            routes = [{"id": f"route{i}", "name": f"Route {i}", "description": "geometry",
+                       "distanceMiles": 100, "durationSeconds": 7200,
+                       "coordinates": [[-122.0, 37.0], [-121.0, 38.0]], "notices": []}
+                      for i in range(1, 4)]
+            with patch("routes.views.calculate_truck_routes", return_value={"routes": routes, "warnings": []}), patch(
+                "routes.views.enrich_route_weather") as weather, patch("routes.views.rank_routes") as ranking:
+                response = self.client.post("/api/routes/geometry/", self.body, format="json")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(response.json()["routes"]), 3)
+            weather.assert_not_called()
+            ranking.assert_not_called()
+
         def test_missing_geoapify_key_returns_configuration_error(self):
             with patch.dict(os.environ, {"GEOAPIFY_API_KEY": ""}):
                 response = self.client.post("/api/routes/", self.body, format="json")

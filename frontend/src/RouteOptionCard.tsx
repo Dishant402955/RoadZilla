@@ -26,8 +26,8 @@ export function RouteOptionCard({ route, selected, recommended, onSelect }: {
         <div><Text type="secondary"><SafetyOutlined /> Routing</Text><Text strong>Truck profile</Text></div>
       </div>
       <div className="route-risk-summary">
-        <span>{route.checkpoints.filter((cp) => cp.weatherAvailable).length}/{route.checkpoints.length} forecasts</span>
-        <span>{route.riskSummary ? `${route.riskSummary.severeRiskMiles.toLocaleString()} mi Severe+` : "Risk summary unavailable"}</span>
+        <span>{route.checkpoints.length ? `${route.checkpoints.filter((cp) => cp.weatherAvailable).length}/${route.checkpoints.length} forecasts` : "Weather calculating…"}</span>
+        <span>{route.riskSummary ? `${route.riskSummary.severeRiskMiles.toLocaleString()} mi Severe+` : "Risk pending"}</span>
         <span>{route.riskSummary ? `${route.riskSummary.highRiskMiles.toLocaleString()} mi High` : ""}</span>
         <span>{route.riskSummary ? `${route.riskSummary.noTravelMiles.toLocaleString()} mi No Travel` : ""}</span>
         <span>{route.riskSummary ? `Avg risk ${route.riskSummary.averageRiskScore ?? "—"}/4` : ""}</span>

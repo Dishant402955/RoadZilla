@@ -29,7 +29,7 @@ export type RoutedPath = {
   durationSeconds: number;
   coordinates: [number, number][];
   notices: unknown[];
-  checkpoints: WeatherCheckpoint[];
+  checkpoints?: WeatherCheckpoint[];
   riskSummary?: RouteRiskSummary;
   riskRank?: number;
 };

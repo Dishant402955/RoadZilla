@@ -64,3 +64,23 @@ def weather_refresh(request):
     weather = enrich_route_weather(routes, departure, interval_miles, origin)
     route_analysis = rank_routes(routes, cargo_weight)
     return Response({"routes": routes, "weather": weather, "routeAnalysis": route_analysis})
+
+
+@api_view(["POST"])
+def route_geometry_request(request):
+    """Return truck route geometry before the separate weather enrichment."""
+    normalized, _departure, _origin, error = prepare_route_request(request.data, departure_from_local)
+    if error:
+        return Response({"error": error}, status=400)
+    try:
+        result = calculate_truck_routes(normalized)
+    except RoutingConfigurationError as exc:
+        return Response({"error": str(exc)}, status=503)
+    except RoutingTimeoutError as exc:
+        return Response({"error": str(exc)}, status=504)
+    except RoutingRateLimitError as exc:
+        return Response({"error": str(exc)}, status=429)
+    except RoutingProviderError as exc:
+        return Response({"error": str(exc)}, status=502)
+    result["warnings"] = list(result.get("warnings", []))
+    return Response(result)

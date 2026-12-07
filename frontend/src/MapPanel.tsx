@@ -5,8 +5,8 @@ import RouteMap from "./RouteMap";
 import { ForecastTimeline } from "./ForecastTimeline";
 const { Text } = Typography;
 
-export function MapPanel({ active, forecastRoutes, trip, selected, recommendedRouteId, forecastHour, forecastDateLabel, onForecastChange }: {
-  active: Route; forecastRoutes: Route[]; trip: TripValues; selected: string; recommendedRouteId: string | null;
+export function MapPanel({ active, forecastRoutes, trip, selected, recommendedRouteId, weatherLoading, forecastHour, forecastDateLabel, onForecastChange }: {
+  active: Route; forecastRoutes: Route[]; trip: TripValues; selected: string; recommendedRouteId: string | null; weatherLoading: boolean;
   forecastHour: number; forecastDateLabel: string; onForecastChange: (hour: number) => void;
 }) {
   return (
@@ -15,7 +15,8 @@ export function MapPanel({ active, forecastRoutes, trip, selected, recommendedRo
         <div><Text strong>Route overview</Text><Text type="secondary">S = start · F = finish · arrows show direction · click checkpoints</Text></div>
         <div className="map-route-tags">{active.id === recommendedRouteId && <Tag color="green">Recommended</Tag>}<Tag color="blue">{active.name}</Tag></div>
       </div>
-      <ForecastTimeline hour={forecastHour} dateLabel={forecastDateLabel} onChange={onForecastChange} />
+      {!weatherLoading && <ForecastTimeline hour={forecastHour} dateLabel={forecastDateLabel} onChange={onForecastChange} />}
+      {weatherLoading && <Text type="secondary">Weather timeline will appear as soon as checkpoint forecasts finish.</Text>}
       <RouteMap routes={forecastRoutes} selected={selected} origin={trip.origin} destination={trip.destination} originLocation={trip.originLocation} destinationLocation={trip.destinationLocation} />
       <div className="map-summary">
         <div><Text type="secondary">Selected route</Text><Text strong>{Math.round(active.distance).toLocaleString()} mi · {duration(active.hours)}</Text></div>
