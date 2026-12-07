@@ -10,6 +10,7 @@ from .geoapify_routing import (
     RoutingProviderError,
     calculate_truck_routes,
     normalize_geoapify_response,
+    _routes_are_same_path,
 )
 
 
@@ -44,6 +45,16 @@ class GeoapifyResponseTests(TestCase):
     def test_rejects_missing_route(self):
         with self.assertRaises(RoutingProviderError):
             normalize_geoapify_response({"features": []}, "balanced")
+
+    def test_same_corridor_with_small_local_detour_is_not_distinct(self):
+        base = {"coordinates": [[-122, 37], [-121.5, 37.5], [-121, 38]]}
+        slight_detour = {"coordinates": [[-122, 37], [-121.5, 37.501], [-121, 38]]}
+        self.assertTrue(_routes_are_same_path(slight_detour, base))
+
+    def test_separate_road_corridor_is_distinct(self):
+        base = {"coordinates": [[-122, 37], [-121.5, 37.5], [-121, 38]]}
+        alternate = {"coordinates": [[-122, 37], [-121.5, 37.9], [-121, 38]]}
+        self.assertFalse(_routes_are_same_path(alternate, base))
 
 
 class RoutingEndpointTests(TestCase):
@@ -111,6 +122,32 @@ class RoutingEndpointTests(TestCase):
         self.assertEqual(payload["routes"][0]["checkpoints"][0]["risk"], "No Travel")
         self.assertEqual(payload["routes"][0]["riskSummary"]["noTravelMiles"], 10.0)
 
+    def test_saved_route_weather_refresh_does_not_call_routing_provider(self):
+        routes = [
+            {
+                "id": f"route{i}", "name": f"Route {i}", "description": "saved route",
+                "distanceMiles": 100, "durationSeconds": 7200,
+                "coordinates": [[-122.0, 37.0], [-121.5, 37.5], [-121.0, 38.0]],
+                "notices": [],
+            }
+            for i in range(1, 4)
+        ]
+        weather_result = {"provider": "Open-Meteo", "status": "available"}
+        with patch("routes.views.calculate_truck_routes") as route_calculation, patch(
+            "routes.views.enrich_route_weather", return_value=weather_result
+        ) as weather_refresh:
+            response = self.client.post("/api/weather/refresh/", {
+                "departureTime": self.body["departureTime"],
+                "cargoWeightLb": 25000,
+                "checkpointMiles": 25,
+                "routes": routes,
+            }, format="json")
+        self.assertEqual(response.status_code, 200)
+        route_calculation.assert_not_called()
+        weather_refresh.assert_called_once()
+        self.assertEqual(len(response.json()["routes"]), 3)
+        self.assertEqual(response.json()["weather"]["status"], "available")
+
     def test_missing_geoapify_key_returns_configuration_error(self):
         with patch.dict(os.environ, {"GEOAPIFY_API_KEY": ""}):
             response = self.client.post("/api/routes/", self.body, format="json")
@@ -162,7 +199,7 @@ class RoutingEndpointTests(TestCase):
                 # Standard preferences overlap. A road-location avoid request
                 # yields a third distinct geometry in this fixture.
                 if "location:" in self.params.get("avoid", ""):
-                    location_text = self.params["avoid"].split("location:", 1)[1]
+                    location_text = self.params["avoid"].split("location:", 1)[1].split("|", 1)[0]
                     avoid_lat, avoid_lon = (float(value) for value in location_text.split(",", 1))
                     if avoid_lon < -121.55:
                         coords = [[-122, 37], [-121.8, 37.05], [-121.4, 37.7], [-121, 38]]
@@ -180,6 +217,7 @@ class RoutingEndpointTests(TestCase):
         ) as get:
             result = calculate_truck_routes(self.body)
         self.assertGreaterEqual(get.call_count, 7)
+        self.assertTrue(any(call.kwargs["params"].get("avoid", "").count("location:") >= 3 for call in get.call_args_list))
         self.assertEqual({call.kwargs["params"]["mode"] for call in get.call_args_list}, {"heavy_truck"})
         self.assertEqual({call.kwargs["params"]["type"] for call in get.call_args_list}, {"balanced", "short", "less_maneuvers"})
         self.assertTrue({"tolls", "ferries", "highways"}.issubset({call.kwargs["params"].get("avoid") for call in get.call_args_list}))

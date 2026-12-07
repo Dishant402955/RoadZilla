@@ -96,3 +96,74 @@ def route_request(request):
             "Checkpoint weather is from Open-Meteo and matched to estimated arrival time; it is forecast guidance, not a road-condition observation. Risk summaries and ranking use a transparent prototype cargo-weight/wind heuristic; they are not a safety model."
         )
     return Response(result)
+
+
+@api_view(["POST"])
+def weather_refresh(request):
+    """Refresh forecast/risk for saved route geometry without rerouting."""
+    data = request.data
+    if not isinstance(data, dict):
+        return Response({"error": "Request body must be a JSON object."}, status=400)
+    routes = data.get("routes")
+    if not isinstance(routes, list) or len(routes) != 3:
+        return Response({"error": "Weather refresh requires exactly three saved route geometries."}, status=400)
+    try:
+        cargo_weight = float(data.get("cargoWeightLb"))
+        interval_value = float(data.get("checkpointMiles"))
+        if isinstance(data.get("cargoWeightLb"), bool) or isinstance(data.get("checkpointMiles"), bool):
+            raise ValueError
+        if not isfinite(cargo_weight) or not 0 <= cargo_weight <= 200000 or not interval_value.is_integer():
+            raise ValueError
+        interval_miles = int(interval_value)
+        if interval_miles not in (10, 25, 50):
+            raise ValueError
+    except (TypeError, ValueError):
+        return Response({"error": "Cargo weight or checkpoint interval is invalid."}, status=400)
+    departure = data.get("departureTime")
+    if not isinstance(departure, str):
+        return Response({"error": "Departure time is required as an ISO-8601 timestamp."}, status=400)
+    try:
+        parsed = datetime.fromisoformat(departure.replace("Z", "+00:00"))
+    except ValueError:
+        return Response({"error": "Departure time must be a valid ISO-8601 timestamp."}, status=400)
+    if parsed.tzinfo is None:
+        return Response({"error": "Departure time must include a timezone offset."}, status=400)
+
+    normalized_routes = []
+    for index, route in enumerate(routes, start=1):
+        if not isinstance(route, dict):
+            return Response({"error": "Saved route geometry is invalid."}, status=400)
+        coordinates = route.get("coordinates")
+        if not isinstance(coordinates, list) or len(coordinates) < 2 or len(coordinates) > 20000:
+            return Response({"error": "Saved route geometry is invalid."}, status=400)
+        valid_coordinates = []
+        for coordinate in coordinates:
+            if not isinstance(coordinate, (list, tuple)) or len(coordinate) < 2:
+                return Response({"error": "Saved route coordinates are invalid."}, status=400)
+            try:
+                longitude, latitude = float(coordinate[0]), float(coordinate[1])
+            except (TypeError, ValueError):
+                return Response({"error": "Saved route coordinates are invalid."}, status=400)
+            if not isfinite(longitude) or not isfinite(latitude) or not -180 <= longitude <= 180 or not -90 <= latitude <= 90:
+                return Response({"error": "Saved route coordinates are invalid."}, status=400)
+            valid_coordinates.append([longitude, latitude])
+        try:
+            distance = float(route.get("distanceMiles"))
+            duration_seconds = float(route.get("durationSeconds"))
+        except (TypeError, ValueError):
+            return Response({"error": "Saved route distance or duration is invalid."}, status=400)
+        if not isfinite(distance) or not isfinite(duration_seconds) or distance <= 0 or duration_seconds <= 0:
+            return Response({"error": "Saved route distance or duration is invalid."}, status=400)
+        normalized_routes.append({
+            "id": str(route.get("id") or f"route{index}"),
+            "name": str(route.get("name") or f"Route {index}"),
+            "description": str(route.get("description") or "Saved truck route"),
+            "distanceMiles": distance,
+            "durationSeconds": duration_seconds,
+            "coordinates": valid_coordinates,
+            "notices": route.get("notices") if isinstance(route.get("notices"), list) else [],
+        })
+
+    weather = enrich_route_weather(normalized_routes, departure, interval_miles)
+    route_analysis = rank_routes(normalized_routes, cargo_weight)
+    return Response({"routes": normalized_routes, "weather": weather, "routeAnalysis": route_analysis})

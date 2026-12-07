@@ -13,7 +13,7 @@ REQUEST_TIMEOUT = (4, 18)
 HEAVY_TRUCK_MAX_WEIGHT_KG = 40_000
 ROUTE_TYPES = ("balanced", "short", "less_maneuvers", "avoid_tolls", "avoid_ferries", "avoid_highways")
 TARGET_ROUTE_COUNT = 3
-MAX_LOCATION_ALTERNATIVES = 12
+MAX_LOCATION_ALTERNATIVES = 30
 
 
 class RoutingConfigurationError(Exception):
@@ -91,6 +91,24 @@ def _resample_route(coordinates: list[list[float]], samples: int = 32) -> list[l
     return result
 
 
+def _point_at_fraction(coordinates: list[list[float]], fraction: float) -> list[float]:
+    """Return a point at a fraction of actual route length, not vertex count."""
+    cumulative = [0.0]
+    for index in range(1, len(coordinates)):
+        cumulative.append(cumulative[-1] + _haversine_meters(coordinates[index - 1], coordinates[index]))
+    total = cumulative[-1]
+    if total <= 0:
+        return coordinates[0][:]
+    target = max(0.0, min(1.0, fraction)) * total
+    for index in range(1, len(cumulative)):
+        if cumulative[index] >= target:
+            span = cumulative[index] - cumulative[index - 1]
+            ratio = (target - cumulative[index - 1]) / span if span > 0 else 0.0
+            a, b = coordinates[index - 1], coordinates[index]
+            return [a[0] + (b[0] - a[0]) * ratio, a[1] + (b[1] - a[1]) * ratio]
+    return coordinates[-1][:]
+
+
 def _routes_are_same_path(candidate: dict[str, Any], existing: dict[str, Any]) -> bool:
     # Compare equally spaced samples so provider vertex density changes do not
     # make the same road look like a new alternative.
@@ -99,7 +117,11 @@ def _routes_are_same_path(candidate: dict[str, Any], existing: dict[str, Any]) -
     distances = [_haversine_meters(point_a, point_b) for point_a, point_b in zip(a, b)]
     average_deviation = sum(distances) / len(distances)
     maximum_deviation = max(distances)
-    return average_deviation < 1_000 and maximum_deviation < 5_000
+    # A route is only distinct when it follows a meaningfully different road
+    # corridor for a substantial part of the journey. A small local detour or
+    # a changed checkpoint must not qualify as an alternative.
+    materially_divergent = sum(distance > 1_500 for distance in distances) / len(distances)
+    return average_deviation < 1_500 or materially_divergent < 0.22 or maximum_deviation < 4_000
 
 
 def normalize_geoapify_response(payload: dict[str, Any], route_type: str) -> dict[str, Any]:
@@ -160,7 +182,7 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
     origin = request_data["origin"]
     destination = request_data["destination"]
     waypoints = f"{origin['latitude']},{origin['longitude']}|{destination['latitude']},{destination['longitude']}"
-    def fetch_strategy(route_type: str, avoid_location: list[float] | None = None) -> tuple[str, dict[str, Any] | None, Exception | None]:
+    def fetch_strategy(route_type: str, avoid_location: list[float] | list[list[float]] | None = None) -> tuple[str, dict[str, Any] | None, Exception | None]:
         avoid_type = {"avoid_tolls": "tolls", "avoid_ferries": "ferries", "avoid_highways": "highways"}.get(route_type)
         params = {
             "waypoints": waypoints,
@@ -171,7 +193,13 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
         }
         avoid_values = [avoid_type] if avoid_type else []
         if avoid_location:
-            avoid_values.append(f"location:{avoid_location[1]},{avoid_location[0]}")
+            locations = avoid_location
+            if isinstance(locations[0], (int, float)):
+                locations = [locations]
+            avoid_values.extend(
+                f"location:{point[1]},{point[0]}"
+                for point in locations
+            )
         if avoid_values:
             params["avoid"] = "|".join(avoid_values)
         try:
@@ -227,39 +255,40 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
     # Keep probing alternate road segments until three genuinely different
     # paths are found or the bounded provider-attempt budget is exhausted.
     attempts_used = 0
-    attempted_points: set[tuple[float, float]] = set()
+    attempted_points: set[tuple[tuple[float, float], ...]] = set()
     while len(routes) < TARGET_ROUTE_COUNT and attempts_used < MAX_LOCATION_ALTERNATIVES:
         avoid_points: list[list[float]] = []
+        # Try several interior points on every known route. Points are selected
+        # by traveled distance so dense/sparse GeoJSON vertices do not bias the
+        # avoidance locations. Avoiding the middle of a route is more likely to
+        # force a real corridor change than avoiding near an endpoint.
         for route in routes:
             coords = route["coordinates"]
-            for fraction in (0.15, 0.35, 0.55, 0.75, 0.9):
-                position = fraction * (len(coords) - 1)
-                lower = int(math.floor(position))
-                upper = int(math.ceil(position))
-                blend = position - lower
-                point = [
-                    coords[lower][0] + (coords[upper][0] - coords[lower][0]) * blend,
-                    coords[lower][1] + (coords[upper][1] - coords[lower][1]) * blend,
-                ]
-                key = (round(point[0], 5), round(point[1], 5))
+            sampled = [_point_at_fraction(coords, fraction) for fraction in (0.20, 0.35, 0.50, 0.65, 0.80)]
+            # Geoapify accepts multiple location barriers in one avoid list.
+            # Blocking a short sequence along a corridor is much more likely to
+            # expose a genuinely different road path than a single point.
+            for start in range(3):
+                barrier_set = sampled[start:start + 3]
+                key = tuple((round(point[0], 5), round(point[1], 5)) for point in barrier_set)
                 if key not in attempted_points:
                     attempted_points.add(key)
-                    avoid_points.append(point)
+                    avoid_points.append(barrier_set)
         remaining = MAX_LOCATION_ALTERNATIVES - attempts_used
         avoid_points = avoid_points[:remaining]
         if not avoid_points:
             break
         attempts_used += len(avoid_points)
         with ThreadPoolExecutor(max_workers=min(6, len(avoid_points))) as executor:
-            futures = {executor.submit(fetch_strategy, f"location_alternative_{attempts_used - len(avoid_points) + i + 1}", point): point
-                       for i, point in enumerate(avoid_points)}
+            futures = {executor.submit(fetch_strategy, f"location_alternative_{attempts_used - len(avoid_points) + i + 1}", barrier_set): barrier_set
+                       for i, barrier_set in enumerate(avoid_points)}
             for future in as_completed(futures):
                 route_type, route, error = future.result()
                 if error is not None:
                     errors.append(error)
                 if route is not None:
                     route["name"] = "Road-avoidance alternative"
-                    route["description"] = "Geoapify heavy-truck route · road-segment avoidance alternative"
+                    route["description"] = "Geoapify heavy-truck route · multi-segment road-corridor avoidance alternative"
                     add_unique(route)
 
     routes = routes[:TARGET_ROUTE_COUNT]
@@ -287,7 +316,7 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
         "routes": routes,
         "warnings": [
             "Geoapify uses a fixed heavy_truck profile, not your exact truck dimensions, axle load, or trailer configuration.",
-            "Exactly three distinct route geometries are required. Additional road-segment avoidance requests are used when standard strategies overlap; the request fails rather than showing duplicate routes if three viable paths cannot be found.",
+            "Exactly three materially distinct road corridors are required. Route similarity is checked along the full geometry; tiny local detours are rejected. Additional requests place multiple distance-based barriers along existing corridors to probe alternate roads, and the request fails rather than showing duplicates if three viable truck paths cannot be found.",
             "Check actual vehicle restrictions and local road conditions. This prototype is not certified navigation or a guarantee of legal passage.",
         ],
     }

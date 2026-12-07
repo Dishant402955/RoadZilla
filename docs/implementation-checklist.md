@@ -39,7 +39,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 ### Route results and map
 
 - [x] Create mock trip and route data (clearly labeled illustrative)
-- [x] Return exactly three distinct route alternatives or a clear error if three viable paths cannot be found
+- [x] Return exactly three materially distinct route corridors or a clear error if three viable paths cannot be found
 - [x] Build the interactive MapLibre map
 - [x] Draw route alternatives and highlight the selected route
 - [x] Add risk-colored checkpoint markers and compact detail popup
@@ -52,14 +52,14 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 - [x] Automatically save completed route/weather analyses in IndexedDB using Dexie
 - [x] Show recent saved analyses
-- [x] Reopen a saved analysis and recalculate routes/weather from current provider data
+- [x] Reopen a saved analysis, preserve route geometry, and refresh weather/risk only (no route generation)
 - [x] Handle empty history and storage errors
 
 ### Frontend completion checks
 
 - [x] Trip flow works end-to-end in browser (user completed QA)
 - [x] Map interactions work (user completed QA)
-- [x] Saved analyses can be reopened and refreshed
+- [x] Saved analyses reopen with weather-only refresh while preserving saved route paths
 - [x] Responsive layout checked during browser QA
 
 ## Phase 2: Backend Foundation
@@ -95,8 +95,9 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Batch up to 25 checkpoint locations per request
 - [x] Add weather caching
 - [x] Add route request timeouts, provider error handling, and distance/time unit normalization
-- [x] Add bounded route diversity strategies and road-segment avoidance to seek exactly three distinct paths; verify with tests
-- [x] Check route selection and three distinct alternatives in the local prototype; on-road validation is out of scope
+- [x] Add six standard route strategies, full-path geometry similarity checks, and bounded multi-location corridor avoidance; return exactly three materially distinct routes or error; verify with tests
+- [x] Unit-test route geometry similarity and multi-location avoidance behavior; on-road validation is out of scope
+- [ ] Run provider-backed route-diversity checks across representative real origin/destination pairs (Geoapify credentials/credits and user-selected test trips required)
 
 ## Phase 5: Frontend and Backend Integration
 
@@ -108,7 +109,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Complete browser visual QA of route results (user completed QA)
 - [x] Implement 0–48-hour forecast slider and update checkpoint colors from hourly data
 - [x] Verify forecast slider and heatmap in browser (user completed QA)
-- [ ] Verify automatic saving and reopen recalculates latest routes/weather (new behavior; one regression check remains)
+- [ ] Browser regression: auto-save a completed analysis, reopen it, confirm the route geometry stays unchanged while weather/risk refreshes, then delete it
 
 ## Phase 6: Testing and Performance
 
@@ -255,10 +256,10 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 ### Next implementation milestone
 
-1. Verify automatic history save and ensure opening a saved analysis refreshes routes/weather (implementation changed; regression check remains).
+1. Browser regression: verify automatic history save; reopening must preserve route geometry and refresh only checkpoint weather/risk (regression check remains).
 2. Test large checkpoint sets and forecast-window edge cases.
-3. Complete documentation cleanup and final automated verification.
-4. Prepare and record the project walkthrough. Deployment is optional; on-road/production validation is out of scope.
+3. Complete provider-backed route-diversity verification on several representative origin/destination pairs (requires configured API key/credits).
+4. Complete final documentation review and record the project walkthrough. Deployment is optional; on-road/production validation is out of scope.
 
 Current map visuals are still prototype data. Do not use them for real-world dispatch or safety decisions.
 

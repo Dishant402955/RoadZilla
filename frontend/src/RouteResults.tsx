@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SavedAnalysis } from "./tripHistory";
 import type { GeocodedLocation } from "./geocoding";
-import { fetchTruckRoutes, type RoutedPath, type RouteRiskSummary, type WeatherCheckpoint } from "./routeApi";
+import { fetchTruckRoutes, refreshSavedRouteWeather, type RoutedPath, type RouteRiskSummary, type WeatherCheckpoint } from "./routeApi";
 import {
   Map as MapLibreMap,
   NavigationControl,
@@ -490,7 +490,7 @@ export default function RouteResults({
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const [recommendedRouteId, setRecommendedRouteId] = useState<string | null>(null);
-  const [forecastHour, setForecastHour] = useState(0);
+  const [forecastHour, setForecastHour] = useState(() => savedAnalysis?.forecastHour ?? 0);
   const [forecastStartTime, setForecastStartTime] = useState(() => {
     const start = new Date();
     start.setMinutes(0, 0, 0);
@@ -499,7 +499,10 @@ export default function RouteResults({
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchTruckRoutes(trip, controller.signal)
+    const routeRequest = savedAnalysis
+      ? refreshSavedRouteWeather(trip, savedAnalysis.routes, controller.signal)
+      : fetchTruckRoutes(trip, controller.signal);
+    routeRequest
       .then((response) => {
         const normalized = normalizeRoutes(response.routes);
         if (response.weather?.forecastStartTime) {
@@ -507,8 +510,11 @@ export default function RouteResults({
           if (Number.isFinite(parsedForecastStart)) setForecastStartTime(parsedForecastStart);
         }
         setRoutes(normalized);
-        setSelected(response.routeAnalysis?.recommendedRouteId ?? normalized[0]?.id ?? "route1");
-        setRecommendedRouteId(response.routeAnalysis?.recommendedRouteId ?? null);
+        setSelected(savedAnalysis?.selectedRouteId ?? response.routeAnalysis?.recommendedRouteId ?? normalized[0]?.id ?? "route1");
+        setRecommendedRouteId(response.routeAnalysis?.recommendedRouteId ?? savedAnalysis?.recommendedRouteId ?? null);
+        if (savedAnalysis && response.weather?.status !== "available") {
+          message.warning("Saved routes loaded, but some fresh weather is unavailable. Unknown checkpoints are not treated as safe.");
+        }
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) {
@@ -519,7 +525,7 @@ export default function RouteResults({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [trip, retryKey]);
+  }, [trip, retryKey, savedAnalysis]);
 
   useEffect(() => {
     if (loading || error || routes.length === 0 || !analysisId) return;
@@ -553,7 +559,7 @@ export default function RouteResults({
         </Button>
         <Title level={1}>Calculating truck routes…</Title>
         <Text type="secondary">
-          Requesting truck-aware road geometry from Geoapify and hourly checkpoint weather from Open-Meteo.
+          {savedAnalysis ? "Keeping your saved road routes and refreshing checkpoint weather from Open-Meteo." : "Requesting truck-aware road geometry from Geoapify and hourly checkpoint weather from Open-Meteo."}
         </Text>
       </section>
     );

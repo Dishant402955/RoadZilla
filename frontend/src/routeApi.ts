@@ -152,3 +152,65 @@ export async function fetchTruckRoutes(
   }
   return payload as RouteResponse;
 }
+
+
+/** Refresh checkpoint weather/risk for existing route geometry; never asks the
+ * routing provider to calculate new road paths. */
+export async function refreshSavedRouteWeather(
+  trip: TripValues,
+  savedRoutes: Array<{
+    id: string;
+    name: string;
+    description: string;
+    distance: number;
+    hours: number;
+    coordinates: [number, number][];
+    notices: unknown[];
+  }>,
+  signal?: AbortSignal,
+): Promise<RouteResponse> {
+  const departure = new Date(
+    `${trip.departureDate.format("YYYY-MM-DD")}T${trip.departureTime}:00`,
+  );
+  if (Number.isNaN(departure.getTime())) throw new Error("Departure date or time is invalid.");
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/api/weather/refresh/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({
+        departureTime: departure.toISOString(),
+        cargoWeightLb: trip.loadWeight,
+        checkpointMiles: trip.checkpointMiles,
+        routes: savedRoutes.map((route) => ({
+          id: route.id,
+          name: route.name,
+          description: route.description,
+          distanceMiles: route.distance,
+          durationSeconds: route.hours * 3600,
+          coordinates: route.coordinates,
+          notices: route.notices,
+        })),
+      }),
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error("Could not refresh weather for the saved routes. Check the RoadZilla backend.");
+  }
+  const payload = (await response.json().catch(() => null)) as
+    | RouteResponse
+    | { error?: string }
+    | null;
+  if (!response.ok) {
+    const error = payload && "error" in payload && payload.error
+      ? payload.error
+      : `Weather refresh failed (HTTP ${response.status}).`;
+    throw new Error(error);
+  }
+  if (!payload || !("routes" in payload) || !Array.isArray(payload.routes) || payload.routes.length !== 3) {
+    throw new Error("Weather refresh returned an invalid saved-route response.");
+  }
+  return payload as RouteResponse;
+}

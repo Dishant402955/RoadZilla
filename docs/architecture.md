@@ -42,7 +42,7 @@ The backend communicates with Geoapify and Open-Meteo. It returns normalized rou
 
 ### Geoapify Routing API
 
-The Django backend calls Geoapify's Routing API with `mode=heavy_truck`. It requests `balanced`, `short`, and `less_maneuvers` route preferences, normalizes GeoJSON geometry, distance, and travel time, and deduplicates identical paths. Geoapify may return fewer than three distinct routes.
+The Django backend calls Geoapify's Routing API with `mode=heavy_truck`. It requests six standard strategies (balanced, short, less-maneuvers, and toll/ferry/highway avoidance), normalizes GeoJSON geometry, distance, and travel time, and compares routes using equally spaced samples along their full geometry. A candidate must differ across a substantial part of the journey; a small local detour is not accepted as a separate route. If the first strategies overlap, the backend probes bounded alternatives using multiple location barriers along existing route corridors. It returns exactly three materially distinct routes or a clear error, never padded duplicates. The attempt budget is bounded because each request consumes provider credits.
 
 The key is read from the backend environment (`GEOAPIFY_API_KEY`) and is never exposed to Vite. Geoapify's fixed heavy-truck profile supports up to 40 metric tonnes and 4.1 m height; the integration does not apply exact custom width, length, axle load, or axle-count restrictions. The backend estimates current vehicle weight from the configured empty weight plus cargo payload and rejects estimated weight above 40,000 kg.
 
@@ -54,7 +54,7 @@ Used to obtain weather forecasts for route checkpoints.
 
 The backend requests hourly weather at checkpoint coordinates and selects the nearest hourly value to each estimated arrival time. Forecasts use the Forecast API for up to 16 days; past dates use the Historical Forecast API where available (coverage from 2022). Locations are batched in groups of up to 25. Units are normalized to °F, mph, inches/hour, and percent.
 
-Weather caching is not implemented yet. Missing or out-of-window weather is marked unavailable rather than treated as safe.
+Raw hourly responses are cached per rounded coordinate and forecast/archive window for 30 minutes using Django local-memory cache. Missing or out-of-window weather is marked unavailable rather than treated as safe.
 
 ### MapLibre and OpenFreeMap
 
@@ -73,9 +73,9 @@ A route analysis request follows these steps:
 5. Generate checkpoints at the selected interval (implemented).
 6. Estimate arrival time proportionally by route distance and provider duration (implemented; approximate).
 7. Fetch and normalize hourly weather at checkpoints (implemented; missing values remain unavailable).
-8. Apply weather-only threshold screening (implemented); cargo-specific adjustments remain pending.
-9. Calculate risk-mile summaries (pending).
-10. Rank routes and return a recommendation (pending).
+8. Apply weather threshold screening and cargo-specific adjustments (implemented).
+9. Calculate risk-mile summaries, keeping missing weather unknown (implemented).
+10. Rank routes and return a recommendation using available weather/coverage (implemented).
 
 ## Checkpoints and ETA
 
@@ -105,7 +105,7 @@ The ETA calculation distributes the route's estimated duration proportionally by
 - Wind 45–54 mph and load >30,000 lb: No Travel.
 - Wind 35–44 mph and load >40,000 lb: Severe.
 
-The highest applicable weather risk at a checkpoint is used as its current risk category. Wind gusts are used when available, otherwise sustained wind. Cargo-specific adjustments are not applied yet. Risk-mile summaries are pending.
+The highest applicable weather and cargo-adjusted risk at a checkpoint is used. Wind gusts are used when available, otherwise sustained wind. Risk-mile summaries are implemented; unavailable weather remains unknown and is not counted as Low.
 
 ## Route Recommendation
 
@@ -118,7 +118,7 @@ Routes are ranked using the following priorities:
 
 This is a lexicographic ranking. A route with fewer Severe-risk miles ranks higher even if it takes longer.
 
-The recommendation will include an explanation of why the selected route ranked first.
+The response includes the recommended route ID and ranking criteria/status. Ranking is a prototype heuristic, not a validated safety model.
 
 ## API Endpoints
 
@@ -126,18 +126,15 @@ The recommendation will include an explanation of why the selected route ranked 
 |---|---|
 | `GET /api/health/` | Health check |
 | `GET /api/geocode/` | Location search |
-| `POST /api/routes/` | Calculate truck routes and return checkpoint weather/risk |
-| `POST /api/routes/analyze/` | Planned route-analysis endpoint |
-| `GET /api/weather/corridor/` | Planned standalone corridor weather endpoint |
+| `POST /api/routes/` | Generate exactly three materially distinct truck routes, then return checkpoint weather/risk |
+| `POST /api/weather/refresh/` | Refresh weather and cargo-adjusted risk for saved route geometry without rerouting |
 | `GET /api/config/` | Application configuration |
 
-The current `/api/routes/` response includes route geometry, distance, duration, checkpoints, estimated arrival times, hourly weather, and weather-only risk. Risk summaries, ranking, and recommendation explanation are not included yet.
+`/api/routes/` returns route geometry, distance, duration, checkpoints, estimated arrival times, hourly weather, cargo-adjusted risk summaries, route ranking, and recommendation. `/api/weather/refresh/` accepts three saved geometries and refreshes their checkpoint weather and ranking without calling Geoapify. This is used when reopening browser-local saved analyses.
 
 ## Browser Trip History
 
-Completed analyses will be saved in the browser using IndexedDB and Dexie.js.
-
-Users will be able to reopen or delete recent trip analyses. Saved data is specific to the browser and device and does not automatically synchronize between devices.
+Completed analyses are automatically saved in browser IndexedDB using Dexie.js. Users can reopen or delete recent analyses. Reopening preserves saved route geometry and recalculates checkpoint weather/risk only, so old weather is not presented as current. Saved data is specific to the browser/device and does not automatically synchronize.
 
 ## Deployment
 
@@ -161,7 +158,7 @@ Do not assume every provider is free for production use. Check current account p
 
 - Weather forecasts are estimates and do not represent live road conditions.
 - Geoapify uses a fixed heavy_truck profile; exact vehicle dimensions and axle loads are not applied. Verify actual restrictions and vehicle details.
-- Geoapify route preferences may return duplicate geometries, so fewer than three alternatives may be shown.
+- Geoapify may not provide three materially distinct viable truck corridors for every trip; bounded avoidance attempts are used, then the app errors instead of displaying duplicates.
 - ETA estimation is approximate.
 - Browser trip history is not synchronized across devices.
 - Free hosting may have execution limits or cold starts.
