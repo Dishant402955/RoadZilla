@@ -98,5 +98,62 @@
   pointer-events: none;
 }
 
-.weather-progress { margin: 16px 0; padding: 12px 16px; border: 1px solid #c8d9ea; border-radius: 8px; background: #eef5fb; color: #294b6b; }
-.weather-progress-error { border-color: #e6c7c3; background: #fff3f1; color: #8a342b; }
+.weather-progress-error { margin: 16px 0; padding: 12px 16px; border: 1px solid #e6c7c3; border-radius: 8px; background: #fff3f1; color: #8a342b; }
+
+.weather-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(10, 16, 26, 0.72);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+.weather-loading-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 440px);
+  padding: 36px 32px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 18px;
+  background: #172333;
+  color: #f5f8fc;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+.weather-loading-spinner {
+  width: 54px;
+  height: 54px;
+  margin-bottom: 24px;
+  border: 4px solid rgba(255, 255, 255, 0.18);
+  border-top-color: #8fc7ff;
+  border-right-color: #8fc7ff;
+  border-radius: 50%;
+  animation: weather-loading-spin 0.85s linear infinite;
+}
+.weather-loading-panel h2 {
+  margin: 0 0 12px;
+  color: inherit;
+  font-size: clamp(22px, 4vw, 28px);
+  font-weight: 650;
+}
+.weather-loading-panel p {
+  margin: 0;
+  color: #d2dce8;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.weather-loading-footnote {
+  margin-top: 20px;
+  color: #9fb0c3;
+  font-size: 12px;
+}
+@keyframes weather-loading-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .weather-loading-spinner { animation-duration: 2.5s; }
+}

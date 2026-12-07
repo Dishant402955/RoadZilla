@@ -10,6 +10,7 @@ import { RouteList } from "./RouteList";
 import { MapPanel } from "./MapPanel";
 import { RouteResultsHeader } from "./RouteResultsHeader";
 import { RouteRequestStatus } from "./RouteRequestStatus";
+import { WeatherLoadingOverlay } from "./WeatherLoadingOverlay";
 
 
 export default function RouteResults({
@@ -140,7 +141,7 @@ export default function RouteResults({
     <>
       <RouteResultsHeader saved={Boolean(savedAnalysis)} onBack={onBack} notices={active.notices} />
       <TripSummary trip={trip} />
-      {weatherLoading && <div className="weather-progress" role="status">Routes are ready. Calculating checkpoint weather, arrival-time forecasts and cargo-aware risk…</div>}
+      {weatherLoading && <WeatherLoadingOverlay />}
       {weatherError && <div className="weather-progress weather-progress-error" role="status">Routes are available, but weather could not be calculated: {weatherError} <button type="button" onClick={() => { setWeatherError(null); setWeatherLoading(true); setRoutes([]); setLoading(true); setRetryKey((key) => key + 1); }}>Retry calculation</button></div>}
       <div className="results-layout">
         <RouteList routes={routes} selected={selected} recommendedRouteId={recommendedRouteId} onSelect={setSelected} />
