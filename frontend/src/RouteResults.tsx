@@ -225,12 +225,25 @@ function MapView({
     ref.current.appendChild(popup);
 
     const geometryCache = new Map<string, { coordinates: [number, number][]; cumulative: number[]; total: number }>();
+    let popupHideTimer: ReturnType<typeof setTimeout> | undefined;
+    const cancelPopupHide = () => {
+      if (popupHideTimer) clearTimeout(popupHideTimer);
+      popupHideTimer = undefined;
+    };
+    const schedulePopupHide = () => {
+      cancelPopupHide();
+      popupHideTimer = setTimeout(() => {
+        if (popup.dataset.pinned !== "true") hidePopup();
+      }, 180);
+    };
     const hidePopup = () => {
+      cancelPopupHide();
       popup.hidden = true;
       popup.innerHTML = "";
       popup.dataset.pinned = "";
     };
     const showPopup = (cp: Checkpoint, point: { x: number; y: number }) => {
+      cancelPopupHide();
       const arrival = cp.arrivalForecast ?? cp;
       const riskLabel = arrival.risk ? `${arrival.risk} arrival risk` : "Arrival weather unavailable";
       const arrivalLabel = new Date(cp.arrivalTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
@@ -244,24 +257,58 @@ function MapView({
       const weatherDetails = arrival.weatherAvailable
         ? `<div class="checkpoint-popup-weather"><span>${arrival.weatherDescription}</span>${weatherRiskLabel}${cargoAdjustment}<span>Temp <b>${arrival.temperatureF == null ? "—" : Math.round(arrival.temperatureF) + "°F"}</b></span><span>Wind/gust <b>${arrival.windMph == null ? "—" : arrival.windMph.toFixed(1)} / ${arrival.windGustMph == null ? "—" : arrival.windGustMph.toFixed(1)} mph</b></span><span>Rain <b>${arrival.rainInPerHour == null ? "—" : arrival.rainInPerHour.toFixed(2) + " in/hr"}</b></span><span>Snow <b>${arrival.snowInPerHour == null ? "—" : arrival.snowInPerHour.toFixed(2) + " in/hr"}</b></span><span>Precip. chance <b>${arrival.precipitationProbability == null ? "—" : Math.round(arrival.precipitationProbability) + "%"}</b></span></div>`
         : `<div class="checkpoint-popup-note">${arrival.weatherError ?? "Forecast unavailable for this arrival time."}</div>`;
-      const current = cp.currentWeather;
-      const currentTime = current?.time ? new Date(current.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) : "Latest available";
-      const currentDetails = current?.weatherAvailable
-        ? `<section class="checkpoint-popup-current"><strong>Current weather</strong><small>${currentTime} UTC · ${current.weatherDescription ?? "Conditions"}</small><div class="checkpoint-popup-weather"><span>Temp <b>${current.temperatureF == null ? "—" : Math.round(current.temperatureF) + "°F"}</b></span><span>Wind/gust <b>${current.windMph == null ? "—" : current.windMph.toFixed(1)} / ${current.windGustMph == null ? "—" : current.windGustMph.toFixed(1)} mph</b></span><span>Rain <b>${current.rainInPerHour == null ? "—" : current.rainInPerHour.toFixed(2) + " in/hr"}</b></span><span>Snow <b>${current.snowInPerHour == null ? "—" : current.snowInPerHour.toFixed(2) + " in/hr"}</b></span></div></section>`
-        : `<section class="checkpoint-popup-current"><strong>Current weather</strong><small>Current conditions unavailable</small></section>`;
-      popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${cp.risk ? colors[cp.risk] : "#888888"}"></span><strong>${riskLabel}</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-note">ETA forecast ${arrivalLabel} · ${arrival.weatherSource ?? "No weather source"}<br>Map timeline ${mapTimeLabel}</div><div class="checkpoint-popup-columns"><section><strong>At estimated arrival</strong>${weatherDetails}</section>${currentDetails}</div>`;
+      const rawLocationName = cp.locationName ?? `Near ${cp.coordinate[1].toFixed(3)}, ${cp.coordinate[0].toFixed(3)}`;
+      const locationName = rawLocationName.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+      popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${cp.risk ? colors[cp.risk] : "#888888"}"></span><strong>${riskLabel}</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-location">${locationName}</div><div class="checkpoint-popup-note">ETA forecast ${arrivalLabel} · ${arrival.weatherSource ?? "No weather source"}<br>Map timeline ${mapTimeLabel}</div><section class="checkpoint-popup-arrival"><strong>Weather at estimated arrival</strong>${weatherDetails}</section>`;
       popup.hidden = false;
       const mapWidth = map.getContainer().clientWidth;
       const mapHeight = map.getContainer().clientHeight;
+      const gap = 16;
+      const margin = 12;
+      const fullWidth = Math.min(520, mapWidth - margin * 2);
+      const fullHeight = mapHeight - margin * 2;
+      const sides = [
+        { side: "right", room: mapWidth - point.x - gap - margin, axis: "x" },
+        { side: "left", room: point.x - gap - margin, axis: "x" },
+        { side: "above", room: point.y - gap - margin, axis: "y" },
+        { side: "below", room: mapHeight - point.y - gap - margin, axis: "y" },
+      ];
+      const horizontal = sides.filter((side) => side.axis === "x" && side.room >= 160);
+      const vertical = sides.filter((side) => side.axis === "y" && side.room > 0);
+      const fittingHorizontal = horizontal.find((side) => side.room >= Math.min(280, fullWidth));
+      const fittingVertical = vertical.find((side) => side.room >= Math.min(170, fullHeight));
+      const chosen = fittingHorizontal ?? fittingVertical ??
+        (horizontal.length ? horizontal.reduce((best, side) => side.room > best.room ? side : best) :
+          vertical.reduce((best, side) => side.room > best.room ? side : best));
+      // Narrow/short edge spaces constrain the popup itself, not its position,
+      // so it remains scrollable and never has to sit on top of the marker.
+      popup.style.width = chosen.axis === "x" ? `${Math.min(fullWidth, chosen.room)}px` : `${fullWidth}px`;
+      popup.style.maxHeight = chosen.axis === "y" ? `${Math.max(100, Math.min(fullHeight, chosen.room))}px` : `${fullHeight}px`;
       const popupWidth = popup.offsetWidth;
       const popupHeight = popup.offsetHeight;
-      const left = Math.max(12, Math.min(point.x + 14, mapWidth - popupWidth - 12));
-      const preferredTop = point.y - Math.min(90, popupHeight * 0.35);
-      const top = Math.max(12, Math.min(preferredTop, mapHeight - popupHeight - 12));
+      let left: number;
+      let top: number;
+      if (chosen.side === "right") {
+        left = point.x + gap;
+        top = Math.max(margin, Math.min(point.y - popupHeight / 2, mapHeight - popupHeight - margin));
+      } else if (chosen.side === "left") {
+        left = point.x - gap - popupWidth;
+        top = Math.max(margin, Math.min(point.y - popupHeight / 2, mapHeight - popupHeight - margin));
+      } else if (chosen.side === "above") {
+        left = Math.max(margin, Math.min(point.x - popupWidth / 2, mapWidth - popupWidth - margin));
+        top = point.y - gap - popupHeight;
+      } else {
+        left = Math.max(margin, Math.min(point.x - popupWidth / 2, mapWidth - popupWidth - margin));
+        top = point.y + gap;
+      }
       popup.style.left = `${left}px`;
       popup.style.top = `${top}px`;
       popup.querySelector("button")?.addEventListener("click", hidePopup);
     };
+    popup.addEventListener("mouseenter", cancelPopupHide);
+    popup.addEventListener("mouseleave", () => {
+      if (popup.dataset.pinned !== "true") schedulePopupHide();
+    });
 
     const draw = () => {
       const currentRoutes = routeRef.current;
@@ -515,7 +562,7 @@ function MapView({
               showPopup(checkpoint, point);
           });
           circle.addEventListener("mouseleave", () => {
-            if (popup.dataset.pinned !== "true") hidePopup();
+            if (popup.dataset.pinned !== "true") schedulePopupHide();
           });
           svg.appendChild(circle);
           if (active) {
@@ -611,6 +658,7 @@ function MapView({
     map.on("render", draw);
     map.on("resize", draw);
     return () => {
+      cancelPopupHide();
       map.remove();
       svg.remove();
       popup.remove();
@@ -896,7 +944,7 @@ export default function RouteResults({
           <div className="forecast-timeline" aria-label="Weather forecast timeline">
             <div className="forecast-timeline-heading">
               <Text strong>Weather forecast</Text>
-              <Text type="secondary">{forecastHour === 0 ? "Now" : `+${forecastHour} hours`} · {forecastDate.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</Text>
+              <Text type="secondary">{forecastHour === 0 ? "0h · Current baseline" : `+${forecastHour}h`} · {forecastDate.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</Text>
             </div>
             <Slider
               min={0}
@@ -904,10 +952,10 @@ export default function RouteResults({
               step={1}
               value={forecastHour}
               onChange={(value) => setForecastHour(Number(value))}
-              marks={{ 0: "Now", 12: "+12h", 24: "+24h", 36: "+36h", 48: "+48h" }}
+              marks={{ 0: "0h", 12: "+12h", 24: "+24h", 36: "+36h", 48: "+48h" }}
               aria-label="Select forecast hour"
             />
-            <Text type="secondary" className="forecast-timeline-note">Checkpoint risk colors update to this hour.</Text>
+            <Text type="secondary" className="forecast-timeline-note">0h is the current forecast baseline; move forward up to 48 hours. Checkpoint popups keep their ETA forecast.</Text>
           </div>
           <MapView
             routes={forecastRoutes}
