@@ -133,11 +133,20 @@ This checklist tracks implementation progress. Mark a task complete only after i
 ## Phase 8: Final Delivery
 
 - [x] Update project documentation (current status and remaining tasks)
-- [ ] Verify repository and hosted application
+- [x] Verify repository state and pushed commit
+- [ ] Verify hosted application (only if deployed)
 - [ ] Prepare a 5–10 minute walkthrough
 - [ ] Record the final demo
 
 ## Progress Notes
+
+### 2026-12-07 — Automatic trip history refresh
+
+- Removed the manual save button; completed route/weather analyses now save automatically to browser IndexedDB.
+- Reopening a saved trip re-runs route generation and checkpoint weather for the saved trip inputs, rather than displaying the old weather snapshot as current.
+- Recent entries retain the latest analysis snapshot and can be deleted.
+- User reported completing browser QA for the existing route UI. One browser regression check remains for automatic save and refreshed reopen behavior.
+- Backend suite (34 tests), frontend production build, lint, and `git diff --check` passed. Commit `b1db65f` was pushed to `main`.
 
 ### 2026-12-06
 
