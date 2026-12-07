@@ -34,7 +34,6 @@ export type RoutedPath = {
   checkpoints: WeatherCheckpoint[];
   riskSummary?: RouteRiskSummary;
   riskRank?: number;
-  checkpointDiversityPercent?: number;
 };
 
 export type WeatherCheckpoint = {

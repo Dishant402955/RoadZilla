@@ -12,7 +12,7 @@ from .geoapify_routing import (
     normalize_geoapify_response,
     _routes_are_same_path,
     _checkpoint_difference_ratio,
-    _routes_meet_checkpoint_diversity,
+    _routes_have_checkpoint_difference,
 )
 
 
@@ -58,17 +58,17 @@ class GeoapifyResponseTests(TestCase):
         alternate = {"coordinates": [[-122, 37], [-121.5, 37.9], [-121, 38]]}
         self.assertFalse(_routes_are_same_path(alternate, base))
 
-    def test_checkpoint_diversity_rejects_routes_that_share_checkpoint_corridor(self):
+    def test_checkpoint_difference_rejects_routes_that_share_checkpoint_corridor(self):
         base = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36], [-98, 37]]}
         near_duplicate = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36.01], [-98, 37]]}
         self.assertLess(_checkpoint_difference_ratio(near_duplicate, base, 25), 0.50)
-        self.assertFalse(_routes_meet_checkpoint_diversity(near_duplicate, base, 25))
+        self.assertFalse(_routes_have_checkpoint_difference(near_duplicate, base, 25))
 
-    def test_checkpoint_diversity_accepts_routes_with_half_or_more_distinct_checkpoints(self):
+    def test_checkpoint_difference_accepts_route_with_distinct_checkpoint(self):
         base = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36], [-98, 37]]}
         alternate = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36.5], [-98, 37.8]]}
         self.assertGreaterEqual(_checkpoint_difference_ratio(alternate, base, 25), 0.50)
-        self.assertTrue(_routes_meet_checkpoint_diversity(alternate, base, 25))
+        self.assertTrue(_routes_have_checkpoint_difference(alternate, base, 25))
 
 
 class RoutingEndpointTests(TestCase):
@@ -233,7 +233,7 @@ class RoutingEndpointTests(TestCase):
         ) as get:
             result = calculate_truck_routes(self.body)
         self.assertGreaterEqual(get.call_count, 7)
-        self.assertTrue(any(call.kwargs["params"].get("avoid", "").count("location:") >= 3 for call in get.call_args_list))
+        self.assertTrue(any("location:" in call.kwargs["params"].get("avoid", "") for call in get.call_args_list))
         self.assertEqual({call.kwargs["params"]["mode"] for call in get.call_args_list}, {"heavy_truck"})
         self.assertEqual({call.kwargs["params"]["type"] for call in get.call_args_list}, {"balanced", "short", "less_maneuvers"})
         self.assertTrue({"tolls", "ferries", "highways"}.issubset({call.kwargs["params"].get("avoid") for call in get.call_args_list}))
@@ -241,8 +241,8 @@ class RoutingEndpointTests(TestCase):
         self.assertEqual(len({tuple(tuple(point) for point in route["coordinates"]) for route in result["routes"]}), 3)
         for route_index, route in enumerate(result["routes"]):
             for other in result["routes"][route_index + 1:]:
-                self.assertTrue(_routes_meet_checkpoint_diversity(route, other, self.body["checkpointMiles"]))
-            self.assertGreaterEqual(route["checkpointDiversityPercent"], 50)
+                self.assertTrue(_routes_have_checkpoint_difference(route, other, self.body["checkpointMiles"]))
+            self.assertNotIn("checkpointDiversityPercent", route)
         self.assertEqual(result["vehicleProfile"]["vehicleType"], "heavy_truck")
         self.assertIn("fixed heavy_truck", result["vehicleProfile"]["description"])
 
@@ -256,7 +256,7 @@ class RoutingEndpointTests(TestCase):
         with patch.dict(os.environ, {"GEOAPIFY_API_KEY": "test-key"}), patch(
             "routes.geoapify_routing.requests.get", return_value=FakeResponse()
         ):
-            with self.assertRaisesRegex(RoutingProviderError, "three truck routes with at least 50% distinct checkpoints"):
+            with self.assertRaisesRegex(RoutingProviderError, "three materially different truck routes"):
                 calculate_truck_routes(self.body)
 
     def test_rejects_estimated_gross_weight_above_40_metric_tonnes(self):

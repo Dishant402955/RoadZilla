@@ -42,7 +42,7 @@ The backend communicates with Geoapify and Open-Meteo. It returns normalized rou
 
 ### Geoapify Routing API
 
-The Django backend calls Geoapify's Routing API with `mode=heavy_truck`. It requests six standard strategies (balanced, short, less-maneuvers, and toll/ferry/highway avoidance), normalizes GeoJSON geometry, distance, and travel time, and compares routes using equally spaced samples along their full geometry. A candidate must differ across a substantial part of the journey; a small local detour is not accepted as a separate route. If the first strategies overlap, the backend probes bounded alternatives using multiple location barriers along existing route corridors. A route pair is accepted only when at least 50% of mileage-spaced checkpoints on each route are more than 3 miles from the other route geometry, in addition to full-path geometry deduplication. Short trips use an adaptive comparison interval to keep at least four checkpoint samples. The backend probes up to 60 bounded corridor-avoidance requests in batches of six, stopping early when three routes pass; it returns a clear error rather than near-duplicates if the network/provider cannot satisfy the threshold. The attempt budget is bounded because each request consumes provider credits.
+The Django backend calls Geoapify's Routing API with `mode=heavy_truck`. It requests six standard strategies (balanced, short, less-maneuvers, and toll/ferry/highway avoidance), normalizes GeoJSON geometry, distance, and travel time, and compares routes using equally spaced samples along their full geometry. A candidate must differ across a substantial part of the journey; a small local detour is not accepted as a separate route. If the first strategies overlap, the backend probes bounded alternatives using multiple location barriers along existing route corridors. Checkpoint comparison uses the selected 10/25/50-mile interval. Instead of a fixed percentage, a route pair needs at least one distinct checkpoint in each direction, while full-path geometry deduplication remains the primary protection against near-identical routes. This lets the provider choose practical roads rather than forcing long detours. The backend probes up to 60 bounded corridor-avoidance requests in batches of six, stopping early when three routes pass; it returns a clear error rather than near-duplicates if the network/provider cannot satisfy the threshold. The attempt budget is bounded because each request consumes provider credits.
 
 The key is read from the backend environment (`GEOAPIFY_API_KEY`) and is never exposed to Vite. Geoapify's fixed heavy-truck profile supports up to 40 metric tonnes and 4.1 m height; the integration does not apply exact custom width, length, axle load, or axle-count restrictions. The backend estimates current vehicle weight from the configured empty weight plus cargo payload and rejects estimated weight above 40,000 kg.
 
@@ -126,7 +126,7 @@ The response includes the recommended route ID and ranking criteria/status. Rank
 |---|---|
 | `GET /api/health/` | Health check |
 | `GET /api/geocode/` | Location search |
-| `POST /api/routes/` | Generate exactly three truck routes passing geometry and ≥50% checkpoint-diversity checks, then return checkpoint weather/risk |
+| `POST /api/routes/` | Generate three truck routes with full-path deduplication and progressive checkpoint-based corridor avoidance, then return checkpoint weather/risk |
 | `POST /api/weather/refresh/` | Refresh weather and cargo-adjusted risk for saved route geometry without rerouting |
 | `GET /api/config/` | Application configuration |
 
@@ -158,7 +158,7 @@ Do not assume every provider is free for production use. Check current account p
 
 - Weather forecasts are estimates and do not represent live road conditions.
 - Geoapify uses a fixed heavy_truck profile; exact vehicle dimensions and axle loads are not applied. Verify actual restrictions and vehicle details.
-- Geoapify may not provide three truck corridors meeting the strict 50% checkpoint-diversity threshold for every trip; bounded avoidance attempts are used, then the app errors instead of displaying near-duplicates.
+- Geoapify may not provide three truck corridors meeting the checkpoint-based route-difference check for every trip; bounded avoidance attempts are used, then the app errors instead of displaying near-duplicates.
 - ETA estimation is approximate.
 - Browser trip history is not synchronized across devices.
 - Free hosting may have execution limits or cold starts.

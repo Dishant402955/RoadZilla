@@ -45,7 +45,6 @@ export type Route = {
   notices: unknown[];
   riskSummary?: RouteRiskSummary;
   riskRank?: number;
-  checkpointDiversityPercent?: number;
 };
 const colors: Record<Risk, string> = {
   Low: "#39845b",
@@ -78,7 +77,6 @@ function normalizeRoutes(paths: RoutedPath[]): Route[] {
       checkpoints: path.checkpoints ?? [],
       riskSummary: path.riskSummary,
       riskRank: path.riskRank,
-      checkpointDiversityPercent: path.checkpointDiversityPercent,
     };
   });
 }
@@ -822,11 +820,6 @@ export default function RouteResults({
                     <Text strong>{route.name}</Text>
                     {route.id === recommendedRouteId && <Tag color="green">Recommended</Tag>}
                     {route.riskRank != null && <Tag>Risk rank #{route.riskRank}</Tag>}
-                    {route.checkpointDiversityPercent != null && (
-                      <Tag color={route.checkpointDiversityPercent >= 50 ? "green" : "red"}>
-                        Checkpoint diversity {route.checkpointDiversityPercent}%
-                      </Tag>
-                    )}
                   </div>
                   <Text type="secondary">{route.description}</Text>
                 </div>

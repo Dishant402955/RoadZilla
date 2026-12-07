@@ -95,7 +95,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Batch up to 25 checkpoint locations per request
 - [x] Add weather caching
 - [x] Add route request timeouts, provider error handling, and distance/time unit normalization
-- [x] Add six standard route strategies, full-path geometry deduplication, at least 50% distinct mileage-spaced checkpoints per route pair in both directions, and bounded multi-location corridor avoidance; return three qualified routes or error; verify with tests
+- [x] Add six standard route strategies, full-path geometry deduplication, at least one distinct mileage-spaced checkpoint per route pair in both directions, and bounded multi-location corridor avoidance; return three qualified routes or error; verify with tests
 - [x] Unit-test route geometry similarity and multi-location avoidance behavior; on-road validation is out of scope
 - [x] Run live Geoapify route-diversity checks on four representative city pairs (San Francisco–Sacramento, Los Angeles–San Diego, Sacramento–Fresno, Seattle–Portland); all returned exactly 3 routes and all route pairs passed full-geometry distinctness checks. Pairwise mean route deviations ranged from 2.4 km to 46.1 km; smallest pair still diverged >1.5 km at 50% of sampled route positions.
 
