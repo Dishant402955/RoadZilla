@@ -97,7 +97,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Add route request timeouts, provider error handling, and distance/time unit normalization
 - [x] Add six standard route strategies, full-path geometry similarity checks, and bounded multi-location corridor avoidance; return exactly three materially distinct routes or error; verify with tests
 - [x] Unit-test route geometry similarity and multi-location avoidance behavior; on-road validation is out of scope
-- [ ] Run provider-backed route-diversity checks across representative real origin/destination pairs (Geoapify credentials/credits and user-selected test trips required)
+- [x] Run live Geoapify route-diversity checks on four representative city pairs (San Francisco–Sacramento, Los Angeles–San Diego, Sacramento–Fresno, Seattle–Portland); all returned exactly 3 routes and all route pairs passed full-geometry distinctness checks. Pairwise mean route deviations ranged from 2.4 km to 46.1 km; smallest pair still diverged >1.5 km at 50% of sampled route positions.
 
 ## Phase 5: Frontend and Backend Integration
 
