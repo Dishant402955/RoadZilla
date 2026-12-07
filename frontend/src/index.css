@@ -501,7 +501,7 @@ a {
 }
 .results-heading {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   margin-bottom: 16px;
@@ -1075,6 +1075,9 @@ a {
 .saved-history-page {
   display: grid;
   gap: 18px;
+}
+.saved-history-page .results-heading {
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 .saved-analysis-list {
   display: grid;

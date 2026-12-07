@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import type { TripValues } from "./RouteResults";
 import { geocodeLocation, type GeocodedLocation } from "./geocoding";
 import { LocationAutocomplete } from "./LocationAutocomplete";
@@ -52,7 +52,9 @@ function App() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
-  async function refreshHistory() {
+  const [activeAnalysisId, setActiveAnalysisId] = useState("");
+
+  const refreshHistory = useCallback(async () => {
     setHistoryLoading(true);
     setHistoryError(null);
     try {
@@ -62,13 +64,12 @@ function App() {
     } finally {
       setHistoryLoading(false);
     }
-  }
+  }, []);
 
-
-  async function persistAnalysis(record: Omit<SavedAnalysis, "id" | "savedAt">) {
-    await saveAnalysis({ ...record, id: crypto.randomUUID(), savedAt: Date.now() });
+  const persistAnalysis = useCallback(async (id: string, record: Omit<SavedAnalysis, "id" | "savedAt">) => {
+    await saveAnalysis({ ...record, id, savedAt: Date.now() });
     await refreshHistory();
-  }
+  }, [refreshHistory]);
 
   async function removeAnalysis(id: string) {
     try {
@@ -86,6 +87,7 @@ function App() {
       departureDate: dayjs(record.trip.departureDate),
     });
     setSavedAnalysis(record);
+    setActiveAnalysisId(record.id);
     setShowHistory(false);
   }
   const [geocoding, setGeocoding] = useState(false);
@@ -133,6 +135,7 @@ function App() {
         return;
       }
       setSavedAnalysis(null);
+      setActiveAnalysisId(crypto.randomUUID());
       setSubmittedTrip({
         ...values,
         originLocation: origin,
@@ -212,7 +215,7 @@ function App() {
               ) : savedAnalyses.length === 0 ? (
                 <Card className="saved-analysis-empty">
                   <Title level={4}>No saved analyses yet</Title>
-                  <Text type="secondary">Calculate a route and choose “Save analysis” to keep it here for later.</Text>
+                  <Text type="secondary">Completed route analyses are saved automatically and kept here for later.</Text>
                 </Card>
               ) : (
                 <div className="saved-analysis-list">
@@ -246,7 +249,8 @@ function App() {
                   setSavedAnalysis(null);
                 }}
                 savedAnalysis={savedAnalysis}
-                onSave={persistAnalysis}
+                analysisId={activeAnalysisId}
+                onAutoSave={persistAnalysis}
               />
             </Suspense>
           ) : (

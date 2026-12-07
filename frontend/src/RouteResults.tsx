@@ -18,7 +18,6 @@ import {
   ClockCircleOutlined,
   EnvironmentFilled,
   SafetyOutlined,
-  SaveOutlined,
 } from "@ant-design/icons";
 import { Alert, Button, Card, Slider, Tag, Typography, message } from "antd";
 
@@ -476,30 +475,29 @@ export default function RouteResults({
   trip,
   onBack,
   savedAnalysis,
-  onSave,
+  analysisId,
+  onAutoSave,
 }: {
   trip: TripValues;
   onBack: () => void;
   savedAnalysis?: SavedAnalysis | null;
-  onSave: (record: Omit<SavedAnalysis, "id" | "savedAt">) => Promise<void>;
+  analysisId: string;
+  onAutoSave: (id: string, record: Omit<SavedAnalysis, "id" | "savedAt">) => Promise<void>;
 }) {
-  const [routes, setRoutes] = useState<Route[]>(savedAnalysis?.routes ?? []);
-  const [selected, setSelected] = useState(savedAnalysis?.selectedRouteId ?? "route1");
-  const [loading, setLoading] = useState(!savedAnalysis);
+  const [routes, setRoutes] = useState<Route[]>([]);
+  const [selected, setSelected] = useState("route1");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
-  const [recommendedRouteId, setRecommendedRouteId] = useState<string | null>(savedAnalysis?.recommendedRouteId ?? null);
-  const [forecastHour, setForecastHour] = useState(savedAnalysis?.forecastHour ?? 0);
-  const [saving, setSaving] = useState(false);
+  const [recommendedRouteId, setRecommendedRouteId] = useState<string | null>(null);
+  const [forecastHour, setForecastHour] = useState(0);
   const [forecastStartTime, setForecastStartTime] = useState(() => {
-    if (savedAnalysis) return savedAnalysis.forecastStartTime;
     const start = new Date();
     start.setMinutes(0, 0, 0);
     return start.getTime();
   });
 
   useEffect(() => {
-    if (savedAnalysis) return;
     const controller = new AbortController();
     fetchTruckRoutes(trip, controller.signal)
       .then((response) => {
@@ -521,7 +519,31 @@ export default function RouteResults({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [trip, retryKey, savedAnalysis]);
+  }, [trip, retryKey]);
+
+  useEffect(() => {
+    if (loading || error || routes.length === 0 || !analysisId) return;
+    const record: Omit<SavedAnalysis, "id" | "savedAt"> = {
+      trip: {
+        origin: trip.origin,
+        destination: trip.destination,
+        departureDate: trip.departureDate.format("YYYY-MM-DD"),
+        departureTime: trip.departureTime,
+        loadWeight: trip.loadWeight,
+        checkpointMiles: trip.checkpointMiles,
+        originLocation: trip.originLocation,
+        destinationLocation: trip.destinationLocation,
+      },
+      routes,
+      selectedRouteId: selected,
+      recommendedRouteId,
+      forecastHour,
+      forecastStartTime,
+    };
+    void onAutoSave(analysisId, record).catch(() => {
+      message.error("Could not automatically save this analysis. Browser storage may be unavailable.");
+    });
+  }, [loading, error, routes, selected, recommendedRouteId, forecastHour, forecastStartTime, trip, analysisId, onAutoSave]);
 
   if (loading) {
     return (
@@ -565,39 +587,6 @@ export default function RouteResults({
           {savedAnalysis ? "Recent analyses" : "Edit trip"}
         </Button>
         <Title level={1}>Route options</Title>
-        <Button
-          icon={<SaveOutlined />}
-          loading={saving}
-          onClick={async () => {
-            setSaving(true);
-            try {
-              await onSave({
-                trip: {
-                  origin: trip.origin,
-                  destination: trip.destination,
-                  departureDate: trip.departureDate.format("YYYY-MM-DD"),
-                  departureTime: trip.departureTime,
-                  loadWeight: trip.loadWeight,
-                  checkpointMiles: trip.checkpointMiles,
-                  originLocation: trip.originLocation,
-                  destinationLocation: trip.destinationLocation,
-                },
-                routes,
-                selectedRouteId: selected,
-                recommendedRouteId,
-                forecastHour,
-                forecastStartTime,
-              });
-              message.success("Analysis saved to this browser.");
-            } catch {
-              message.error("Could not save this analysis. Check browser storage and try again.");
-            } finally {
-              setSaving(false);
-            }
-          }}
-        >
-          Save analysis
-        </Button>
       </div>
       {active.notices.length > 0 && (
         <Alert

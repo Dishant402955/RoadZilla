@@ -24,9 +24,9 @@ Tasks:
 - Weather heatmap (implemented)
 - 0–48-hour forecast slider
 - Recent Trips section
-- Browser persistence using IndexedDB
+- Automatic browser persistence using IndexedDB
 
-**Completion criteria:** The frontend works end-to-end with mock data, including map interactions and saved trip history.
+**Completion criteria:** The frontend works end-to-end with mock data, including map interactions and automatic saved trip history.
 
 ## Phase 2: Backend Foundation
 
@@ -67,12 +67,12 @@ Connect:
 
 Add:
 - Request batching (implemented, up to 25 locations/request)
-- Weather caching (pending)
+- Weather caching (implemented)
 - API timeouts (implemented)
 - Error handling (implemented)
 - Weather unit normalization (implemented)
 
-**Current status:** Geoapify heavy-truck routes, geometry, distance, drive time, checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. The backend seeks exactly three distinct paths and errors rather than duplicating paths. Cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and frontend risk summaries/recommendation are implemented and unit-tested. The 0–48-hour forecast slider and checkpoint risk heatmap are implemented and build/test verified. Weather caching is implemented with a 30-minute per-coordinate local-memory cache and tests for cache hits, expiry, and missing-weather handling. Saved trip history is implemented with Dexie/IndexedDB: completed analyses can be saved, listed, reopened from their stored route/weather snapshot without new API calls, and deleted. Empty-history and storage-error states are handled. Remaining work is responsive/browser QA and large-checkpoint/forecast-window edge testing. No on-road or production validation is planned for this prototype.
+**Current status:** Geoapify heavy-truck routes, geometry, distance, drive time, checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. The backend seeks exactly three distinct paths and errors rather than duplicating paths. Cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and frontend risk summaries/recommendation are implemented and unit-tested. The 0–48-hour forecast slider and checkpoint risk heatmap are implemented and build/test verified. Weather caching is implemented with a 30-minute per-coordinate local-memory cache and tests for cache hits, expiry, and missing-weather handling. Saved trip history is implemented with Dexie/IndexedDB: completed analyses are saved automatically, listed, and deleted. Opening a saved trip recalculates route options and checkpoint weather using current provider data; stored results are not treated as current forecasts. Empty-history and storage-error states are handled. Browser QA has been completed by the user. Remaining work is verification of the revised auto-save/recalculate flow and large-checkpoint/forecast-window edge testing. No on-road or production validation is planned for this prototype.
 
 **Completion criteria:** The local prototype returns route alternatives with forecast-backed checkpoints, cargo-adjusted risk summaries, and a recommendation based on available weather and route data, even when some checkpoint forecasts are missing.
 
@@ -85,8 +85,8 @@ Verify:
 - API errors
 - Route selection
 - Checkpoint popups
-- Heatmap slider (implemented; browser QA pending)
-- Recent trip saving and reopening (implemented with Dexie/IndexedDB; browser QA pending)
+- Heatmap slider and checkpoint popups (browser QA completed by user)
+- Recent analyses auto-save and reopen with route/weather refresh (implemented; verify this changed behavior once)
 
 **Completion criteria:** The full application works locally using real external APIs.
 
@@ -103,9 +103,9 @@ Test:
 
 **Completion criteria:** Automated tests pass and realistic trips remain responsive.
 
-## Phase 7: Deployment
+## Phase 7: Optional Deployment
 
-Deploy the frontend and backend to Vercel.
+Deployment is optional for the local student prototype. If a hosted demo is required, deploy the frontend and backend to Vercel.
 
 Tasks:
 - Configure frontend and backend projects

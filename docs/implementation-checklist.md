@@ -46,21 +46,21 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Show route risk and travel-time summaries
 - [x] Add weather heatmap and color checkpoint markers by forecast risk
 - [x] Add 0–48-hour forecast slider with checkpoint risk updates
-- [ ] Verify forecast slider and heatmap in browser
+- [x] Verify forecast slider and heatmap in browser (user completed QA)
 
 ### Recent trips
 
-- [x] Save completed trip analyses in IndexedDB using Dexie
+- [x] Automatically save completed route/weather analyses in IndexedDB using Dexie
 - [x] Show recent saved analyses
-- [x] Reopen a saved analysis from its stored snapshot without refetching routes/weather
+- [x] Reopen a saved analysis and recalculate routes/weather from current provider data
 - [x] Handle empty history and storage errors
 
 ### Frontend completion checks
 
-- [ ] Trip flow works end-to-end with mock data (live API flow implemented; full browser QA pending)
-- [ ] Map interactions work
-- [x] Saved analyses can be reopened
-- [ ] Responsive layout checked on desktop and mobile
+- [x] Trip flow works end-to-end in browser (user completed QA)
+- [x] Map interactions work (user completed QA)
+- [x] Saved analyses can be reopened and refreshed
+- [x] Responsive layout checked during browser QA
 
 ## Phase 2: Backend Foundation
 
@@ -93,7 +93,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Connect Open-Meteo hourly forecasts
 - [x] Request weather for checkpoint locations and ETAs
 - [x] Batch up to 25 checkpoint locations per request
-- [ ] Add weather caching
+- [x] Add weather caching
 - [x] Add route request timeouts, provider error handling, and distance/time unit normalization
 - [x] Add bounded route diversity strategies and road-segment avoidance to seek exactly three distinct paths; verify with tests
 - [x] Check route selection and three distinct alternatives in the local prototype; on-road validation is out of scope
@@ -105,10 +105,10 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Replace sample checkpoint weather/risk with forecast-backed weather-only screening
 - [x] Add frontend route loading, retry, and error states
 - [x] Verify route selection and checkpoint detail behavior in code/tests
-- [ ] Complete browser visual QA of route results
+- [x] Complete browser visual QA of route results (user completed QA)
 - [x] Implement 0–48-hour forecast slider and update checkpoint colors from hourly data
-- [ ] Verify forecast slider and heatmap in browser
-- [ ] Verify saving and reopening trips
+- [x] Verify forecast slider and heatmap in browser (user completed QA)
+- [ ] Verify automatic saving and reopen recalculates latest routes/weather (new behavior; one regression check remains)
 
 ## Phase 6: Testing and Performance
 
@@ -117,11 +117,11 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Test provider configuration, timeout, authentication, and rate-limit failures
 - [ ] Test trips with many checkpoints
 - [x] Unit-test cargo-adjusted route recommendation ordering
-- [ ] Verify risk summary and recommendation display in browser
-- [ ] Check map rendering performance
-- [ ] Check browser persistence
+- [x] Verify risk summary and recommendation display in browser (user completed QA)
+- [x] Check map rendering during browser QA
+- [ ] Verify browser persistence after automatic save and refreshed reopen
 
-## Phase 7: Deployment
+## Phase 7: Optional Deployment
 
 - [ ] Deploy frontend to Vercel
 - [ ] Deploy Django backend to Vercel
@@ -132,7 +132,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 ## Phase 8: Final Delivery
 
-- [ ] Update project documentation
+- [x] Update project documentation (current status and remaining tasks)
 - [ ] Verify repository and hosted application
 - [ ] Prepare a 5–10 minute walkthrough
 - [ ] Record the final demo
@@ -246,11 +246,10 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 ### Next implementation milestone
 
-1. Add weather caching and test large checkpoint batches / forecast-window edges.
-2. Complete local browser visual QA for weather popups, unavailable forecasts, risk-mile summaries, recommendation badges, and No Travel markers.
-3. Implemented the weather heatmap and 0–48-hour forecast slider; complete browser verification.
-4. Add recent-trip save/reopen with IndexedDB and test empty/storage-error states.
-5. Finish local prototype QA, documentation, and demo walkthrough. On-road/production validation is out of scope.
+1. Verify automatic history save and ensure opening a saved analysis refreshes routes/weather (implementation changed; regression check remains).
+2. Test large checkpoint sets and forecast-window edge cases.
+3. Complete documentation cleanup and final automated verification.
+4. Prepare and record the project walkthrough. Deployment is optional; on-road/production validation is out of scope.
 
 Current map visuals are still prototype data. Do not use them for real-world dispatch or safety decisions.
 
