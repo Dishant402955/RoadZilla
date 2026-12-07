@@ -259,9 +259,9 @@ function MapView({
     const formatUsTime = (value: string, timezone?: string) => {
       const zone = timezone || "America/New_York";
       try {
-        return new Intl.DateTimeFormat("en-US", { timeZone: zone, dateStyle: "medium", timeStyle: "short", timeZoneName: "short" }).format(new Date(value));
+        return new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(value));
       } catch {
-        return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short", timeZoneName: "short" }).format(new Date(value));
+        return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(value));
       }
     };
     const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -838,7 +838,7 @@ export default function RouteResults({
   if (!active) return null;
   const forecastRoutes = routesAtForecastHour(routes, forecastHour, trip.loadWeight);
   const forecastDate = new Date(forecastStartTime + forecastHour * 60 * 60 * 1000);
-  const forecastDateLabel = new Intl.DateTimeFormat("en-US", { timeZone: originTimezone, dateStyle: "medium", timeStyle: "short", timeZoneName: "short" }).format(forecastDate);
+  const forecastDateLabel = new Intl.DateTimeFormat("en-US", { timeZone: originTimezone, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(forecastDate);
 
   return (
     <>
