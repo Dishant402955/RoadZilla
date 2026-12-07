@@ -232,7 +232,7 @@ def normalize_geoapify_response(payload: dict[str, Any], route_type: str) -> dic
     }
     return {
         "name": names.get(route_type, route_type),
-        "description": f"Geoapify heavy-truck route · {names.get(route_type, route_type.lower())} preference",
+        "description": names.get(route_type, route_type.replace("_", " ").title()),
         "distanceMiles": distance_m / 1609.344,
         "durationSeconds": duration_s,
         "coordinates": coordinates,
@@ -382,7 +382,7 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
                     errors.append(error)
                 if route is not None:
                     route["name"] = "Road-avoidance alternative"
-                    route["description"] = "Geoapify heavy-truck route · alternative corridor, checkpoint-diversity verified"
+                    route["description"] = "Alternative corridor"
                     add_unique(route)
                 if len(routes) >= TARGET_ROUTE_COUNT:
                     break

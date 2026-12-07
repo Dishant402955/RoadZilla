@@ -882,7 +882,7 @@ export default function RouteResults({
               marks={{ 0: "Now", 12: "+12h", 24: "+24h", 36: "+36h", 48: "+48h" }}
               aria-label="Select forecast hour"
             />
-            <Text type="secondary" className="forecast-timeline-note">The route-corridor risk heatmap and checkpoint colors update to this hour. Gray means weather data is unavailable.</Text>
+            <Text type="secondary" className="forecast-timeline-note">Checkpoint risk colors update to this hour.</Text>
           </div>
           <MapView
             routes={forecastRoutes}
@@ -911,13 +911,6 @@ export default function RouteResults({
               <Text type="secondary">No Travel miles</Text>
               <Text strong>{active.riskSummary ? `${active.riskSummary.noTravelMiles} mi` : "Unavailable"}</Text>
             </div>
-          </div>
-          <div className="map-heatmap-legend" aria-label="Weather risk heatmap legend">
-            <strong>Weather risk heatmap</strong>
-            <span>Interpolated along each road corridor from checkpoint forecasts</span>
-            <div className="map-heatmap-gradient" aria-hidden="true" />
-            <div className="map-heatmap-scale"><span>Low</span><span>Moderate</span><span>High</span><span>Severe</span><span>No Travel</span></div>
-            <span className="map-heatmap-unknown"><i /> Gray = unavailable / unknown</span>
           </div>
           <div className="map-legend">
             <span className="map-legend-note">Checkpoint risk</span>

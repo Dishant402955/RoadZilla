@@ -1117,60 +1117,6 @@ a {
   }
 }
 
-/* Continuous, checkpoint-derived weather risk heatmap legend. */
-.map-heatmap-legend {
-  display: grid;
-  grid-template-columns: auto minmax(120px, 1fr);
-  align-items: center;
-  gap: 6px 12px;
-  padding: 12px 17px 10px;
-  border-top: 1px solid #edf0f3;
-  color: #5f6d7c;
-  font-size: 10px;
-}
-.map-heatmap-legend strong {
-  color: #263648;
-  font-size: 11px;
-}
-.map-heatmap-legend > span:nth-child(2) {
-  text-align: right;
-}
-.map-heatmap-gradient {
-  grid-column: 1 / -1;
-  height: 10px;
-  border: 1px solid rgba(34, 48, 63, 0.12);
-  border-radius: 999px;
-  background: linear-gradient(90deg, #39845b 0%, #b78026 25%, #d56a2d 50%, #b83e3e 75%, #7f1d1d 100%);
-}
-.map-heatmap-scale {
-  grid-column: 1 / -1;
-  display: flex;
-  justify-content: space-between;
-  gap: 6px;
-  color: #6e7a89;
-  font-size: 9px;
-}
-.map-heatmap-unknown {
-  grid-column: 1 / -1;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.map-heatmap-unknown i {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #8995a3;
-}
 .weather-heatmap-layer {
   pointer-events: none;
-}
-@media (max-width: 560px) {
-  .map-heatmap-legend {
-    grid-template-columns: 1fr;
-  }
-  .map-heatmap-legend > span:nth-child(2) {
-    text-align: left;
-  }
 }
