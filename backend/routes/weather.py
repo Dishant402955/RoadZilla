@@ -116,6 +116,7 @@ def _make_checkpoint_shells(routes: list[dict[str, Any]], departure: datetime, i
                 "weatherCode": None,
                 "risk": None,
                 "weatherError": None,
+                "hourlyForecast": [],
             }
             route_checkpoints.append(cp)
             checkpoints.append({"route": route, "checkpoint": cp, "arrival": arrival})
@@ -260,6 +261,40 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
             if index is None:
                 cp["weatherError"] = "No hourly forecast close to the estimated arrival time."
                 continue
+            # Preserve a 49-point rolling forecast for the interactive 0-48h
+            # map timeline. Values are checkpoint-specific; absent hours stay
+            # explicitly unavailable instead of being filled with safe values.
+            forecast_start = now.replace(minute=0, second=0, microsecond=0)
+            hourly_forecast = []
+            for offset in range(49):
+                target = forecast_start + timedelta(hours=offset)
+                forecast_index = _nearest_hour_index(times, target)
+                if forecast_index is None:
+                    hourly_forecast.append({"offsetHours": offset, "time": target.isoformat().replace("+00:00", "Z"), "weatherAvailable": False, "risk": None})
+                    continue
+                forecast_wind = _number(hourly, "wind_speed_10m", forecast_index)
+                forecast_gust = _number(hourly, "wind_gusts_10m", forecast_index)
+                forecast_rain = _number(hourly, "rain", forecast_index)
+                forecast_snow_cm = _number(hourly, "snowfall", forecast_index)
+                forecast_snow = forecast_snow_cm / 2.54 if forecast_snow_cm is not None else None
+                forecast_code = _number(hourly, "weather_code", forecast_index)
+                has_weather = any(value is not None for value in (forecast_wind, forecast_gust, forecast_rain, forecast_snow, forecast_code))
+                hourly_forecast.append({
+                    "offsetHours": offset,
+                    "time": target.isoformat().replace("+00:00", "Z"),
+                    "weatherAvailable": has_weather,
+                    "weatherDescription": _weather_description(forecast_code),
+                    "windMph": forecast_wind,
+                    "windGustMph": forecast_gust,
+                    "rainInPerHour": forecast_rain,
+                    "snowInPerHour": forecast_snow,
+                    "temperatureF": _number(hourly, "temperature_2m", forecast_index),
+                    "precipitationProbability": _number(hourly, "precipitation_probability", forecast_index),
+                    "weatherCode": int(forecast_code) if forecast_code is not None else None,
+                    "risk": _risk_level(forecast_gust if forecast_gust is not None else forecast_wind, forecast_rain, forecast_snow) if has_weather else None,
+                })
+            cp["hourlyForecast"] = hourly_forecast
+
             wind = _number(hourly, "wind_speed_10m", index)
             gust = _number(hourly, "wind_gusts_10m", index)
             rain = _number(hourly, "rain", index)
@@ -282,8 +317,10 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
             })
 
     available = sum(1 for entry in entries if entry["checkpoint"].get("weatherAvailable"))
+    forecast_start = now.replace(minute=0, second=0, microsecond=0)
     return {
         "provider": "Open-Meteo",
+        "forecastStartTime": forecast_start.isoformat().replace("+00:00", "Z"),
         "status": "available" if available == len(entries) and entries else "partial" if available else "unavailable",
         "availableCheckpoints": available,
         "totalCheckpoints": len(entries),

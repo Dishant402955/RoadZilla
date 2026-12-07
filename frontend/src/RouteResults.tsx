@@ -18,7 +18,7 @@ import {
   EnvironmentFilled,
   SafetyOutlined,
 } from "@ant-design/icons";
-import { Alert, Button, Card, Tag, Typography } from "antd";
+import { Alert, Button, Card, Slider, Tag, Typography } from "antd";
 
 const { Text, Title } = Typography;
 export type TripValues = {
@@ -84,6 +84,57 @@ function duration(hours: number): string {
     h = Math.floor(mins / 60),
     m = mins % 60;
   return m ? h + "h " + m + "m" : h + "h";
+}
+
+function adjustedRisk(weatherRisk: Risk, wind: number | null | undefined, cargoLb: number): Risk {
+  const levels: Risk[] = ["Low", "Moderate", "High", "Severe", "No Travel"];
+  let adjusted: Risk = weatherRisk;
+  if (wind != null) {
+    if (wind >= 55) adjusted = "No Travel";
+    else if (wind >= 45 && cargoLb > 30000) adjusted = "No Travel";
+    else if (wind >= 35 && wind < 45 && cargoLb > 40000) adjusted = "Severe";
+  }
+  return levels[Math.max(levels.indexOf(weatherRisk), levels.indexOf(adjusted))];
+}
+
+function routesAtForecastHour(routes: Route[], hour: number, cargoLb: number): Route[] {
+  return routes.map((route) => ({
+    ...route,
+    checkpoints: route.checkpoints.map((checkpoint) => {
+      const forecast = checkpoint.hourlyForecast?.[hour];
+      if (!forecast?.weatherAvailable || !forecast.risk) {
+        return {
+          ...checkpoint,
+          forecastTime: forecast?.time,
+          weatherAvailable: false,
+          risk: null,
+          weatherRisk: null,
+          weatherError: "Forecast unavailable for this hour.",
+        };
+      }
+      const weatherRisk = forecast.risk as Risk;
+      const wind = forecast.windGustMph ?? forecast.windMph;
+      const risk = adjustedRisk(weatherRisk, wind, cargoLb);
+      return {
+        ...checkpoint,
+        forecastTime: forecast.time,
+        weatherAvailable: true,
+        weatherSource: "Open-Meteo hourly forecast",
+        weatherDescription: forecast.weatherDescription ?? "Forecast",
+        windMph: forecast.windMph ?? null,
+        windGustMph: forecast.windGustMph ?? null,
+        rainInPerHour: forecast.rainInPerHour ?? null,
+        snowInPerHour: forecast.snowInPerHour ?? null,
+        temperatureF: forecast.temperatureF ?? null,
+        precipitationProbability: forecast.precipitationProbability ?? null,
+        weatherCode: forecast.weatherCode ?? null,
+        weatherRisk,
+        risk,
+        cargoRiskAdjustment: ["Low", "Moderate", "High", "Severe", "No Travel"].indexOf(risk) - ["Low", "Moderate", "High", "Severe", "No Travel"].indexOf(weatherRisk),
+        weatherError: null,
+      };
+    }),
+  }));
 }
 
 function MapView({
@@ -160,7 +211,7 @@ function MapView({
     };
     const showPopup = (cp: Checkpoint, point: { x: number; y: number }) => {
       const riskLabel = cp.risk ? `${cp.risk} risk` : "Weather unavailable";
-      const arrivalLabel = new Date(cp.arrivalTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+      const arrivalLabel = new Date(cp.forecastTime ?? cp.arrivalTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
       const cargoAdjustment = cp.cargoRiskAdjustment
         ? `<span>Cargo adjustment <b>+${cp.cargoRiskAdjustment} risk level${cp.cargoRiskAdjustment === 1 ? "" : "s"}</b></span>`
         : "";
@@ -170,7 +221,7 @@ function MapView({
       const weatherDetails = cp.weatherAvailable
         ? `<div class="checkpoint-popup-weather"><span>${cp.weatherDescription}</span>${weatherRiskLabel}${cargoAdjustment}<span>Temp <b>${cp.temperatureF == null ? "—" : Math.round(cp.temperatureF) + "°F"}</b></span><span>Wind/gust <b>${cp.windMph == null ? "—" : cp.windMph.toFixed(1)} / ${cp.windGustMph == null ? "—" : cp.windGustMph.toFixed(1)} mph</b></span><span>Rain <b>${cp.rainInPerHour == null ? "—" : cp.rainInPerHour.toFixed(2)} in/hr</b></span><span>Snow <b>${cp.snowInPerHour == null ? "—" : cp.snowInPerHour.toFixed(2)} in/hr</b></span><span>Precip. chance <b>${cp.precipitationProbability == null ? "—" : Math.round(cp.precipitationProbability) + "%"}</b></span></div>`
         : `<div class="checkpoint-popup-note">${cp.weatherError ?? "Forecast unavailable for this arrival time."}</div>`;
-      popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${cp.risk ? colors[cp.risk] : "#888888"}"></span><strong>${riskLabel}</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-note">Estimated arrival ${arrivalLabel} · ${cp.weatherSource ?? "No weather source"}</div>${weatherDetails}`;
+      popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${cp.risk ? colors[cp.risk] : "#888888"}"></span><strong>${riskLabel}</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-note">Forecast time ${arrivalLabel} · ${cp.weatherSource ?? "No weather source"}</div>${weatherDetails}`;
       popup.hidden = false;
       const left = Math.max(
         12,
@@ -432,12 +483,22 @@ export default function RouteResults({
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   const [recommendedRouteId, setRecommendedRouteId] = useState<string | null>(null);
+  const [forecastHour, setForecastHour] = useState(0);
+  const [forecastStartTime, setForecastStartTime] = useState(() => {
+    const start = new Date();
+    start.setMinutes(0, 0, 0);
+    return start.getTime();
+  });
 
   useEffect(() => {
     const controller = new AbortController();
     fetchTruckRoutes(trip, controller.signal)
       .then((response) => {
         const normalized = normalizeRoutes(response.routes);
+        if (response.weather?.forecastStartTime) {
+          const parsedForecastStart = new Date(response.weather.forecastStartTime).getTime();
+          if (Number.isFinite(parsedForecastStart)) setForecastStartTime(parsedForecastStart);
+        }
         setRoutes(normalized);
         setSelected(response.routeAnalysis?.recommendedRouteId ?? normalized[0]?.id ?? "route1");
         setRecommendedRouteId(response.routeAnalysis?.recommendedRouteId ?? null);
@@ -485,6 +546,8 @@ export default function RouteResults({
 
   const active = routes.find((route) => route.id === selected) ?? routes[0];
   if (!active) return null;
+  const forecastRoutes = routesAtForecastHour(routes, forecastHour, trip.loadWeight);
+  const forecastDate = new Date(forecastStartTime + forecastHour * 60 * 60 * 1000);
 
   return (
     <>
@@ -621,8 +684,24 @@ export default function RouteResults({
               <Tag color="blue">{active.name}</Tag>
             </div>
           </div>
+          <div className="forecast-timeline" aria-label="Weather forecast timeline">
+            <div className="forecast-timeline-heading">
+              <Text strong>Weather forecast</Text>
+              <Text type="secondary">{forecastHour === 0 ? "Now" : `+${forecastHour} hours`} · {forecastDate.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</Text>
+            </div>
+            <Slider
+              min={0}
+              max={48}
+              step={1}
+              value={forecastHour}
+              onChange={(value) => setForecastHour(Number(value))}
+              marks={{ 0: "Now", 12: "+12h", 24: "+24h", 36: "+36h", 48: "+48h" }}
+              aria-label="Select forecast hour"
+            />
+            <Text type="secondary" className="forecast-timeline-note">Checkpoint colors update to the selected forecast hour. Gray means weather data is unavailable.</Text>
+          </div>
           <MapView
-            routes={routes}
+            routes={forecastRoutes}
             selected={selected}
             origin={trip.origin}
             destination={trip.destination}

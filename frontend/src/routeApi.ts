@@ -55,6 +55,21 @@ export type WeatherCheckpoint = {
   weatherRisk?: "Low" | "Moderate" | "High" | "Severe" | "No Travel" | null;
   cargoRiskAdjustment?: number;
   weatherError: string | null;
+  forecastTime?: string;
+  hourlyForecast?: Array<{
+    offsetHours: number;
+    time: string;
+    weatherAvailable: boolean;
+    weatherDescription?: string;
+    windMph?: number | null;
+    windGustMph?: number | null;
+    rainInPerHour?: number | null;
+    snowInPerHour?: number | null;
+    temperatureF?: number | null;
+    precipitationProbability?: number | null;
+    weatherCode?: number | null;
+    risk: WeatherCheckpoint["risk"];
+  }>;
 };
 
 export type RouteResponse = {
@@ -68,6 +83,10 @@ export type RouteResponse = {
   };
   routes: RoutedPath[];
   routeAnalysis?: RouteAnalysis;
+  weather?: {
+    forecastStartTime?: string;
+    status?: string;
+  };
   warnings: string[];
 };
 

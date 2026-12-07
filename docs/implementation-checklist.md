@@ -44,8 +44,9 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Draw route alternatives and highlight the selected route
 - [x] Add risk-colored checkpoint markers and compact detail popup
 - [x] Show route risk and travel-time summaries
-- [ ] Add weather heatmap
-- [ ] Add 0–48-hour forecast slider
+- [x] Add weather heatmap and color checkpoint markers by forecast risk
+- [x] Add 0–48-hour forecast slider with checkpoint risk updates
+- [ ] Verify forecast slider and heatmap in browser
 
 ### Recent trips
 
@@ -105,7 +106,8 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Add frontend route loading, retry, and error states
 - [x] Verify route selection and checkpoint detail behavior in code/tests
 - [ ] Complete browser visual QA of route results
-- [ ] Verify forecast slider and heatmap
+- [x] Implement 0–48-hour forecast slider and update checkpoint colors from hourly data
+- [ ] Verify forecast slider and heatmap in browser
 - [ ] Verify saving and reopening trips
 
 ## Phase 6: Testing and Performance
@@ -246,7 +248,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 1. Add weather caching and test large checkpoint batches / forecast-window edges.
 2. Complete local browser visual QA for weather popups, unavailable forecasts, risk-mile summaries, recommendation badges, and No Travel markers.
-3. Implement the weather heatmap and 0–48-hour forecast slider.
+3. Implemented the weather heatmap and 0–48-hour forecast slider; complete browser verification.
 4. Add recent-trip save/reopen with IndexedDB and test empty/storage-error states.
 5. Finish local prototype QA, documentation, and demo walkthrough. On-road/production validation is out of scope.
 

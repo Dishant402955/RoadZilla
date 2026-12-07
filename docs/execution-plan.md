@@ -21,7 +21,7 @@ Tasks:
 - Route selection
 - Checkpoint markers and popups
 - Risk summaries
-- Weather heatmap
+- Weather heatmap (implemented)
 - 0–48-hour forecast slider
 - Recent Trips section
 - Browser persistence using IndexedDB
@@ -72,7 +72,7 @@ Add:
 - Error handling (implemented)
 - Weather unit normalization (implemented)
 
-**Current status:** Geoapify heavy-truck routes, geometry, distance, drive time, checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. The backend seeks exactly three distinct paths and errors rather than duplicating paths. Cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and frontend risk summaries/recommendation are implemented and unit-tested. Weather caching, heatmap, forecast slider, saved trips, and remaining prototype UI/QA are pending. No on-road or production validation is planned for this prototype.
+**Current status:** Geoapify heavy-truck routes, geometry, distance, drive time, checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. The backend seeks exactly three distinct paths and errors rather than duplicating paths. Cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and frontend risk summaries/recommendation are implemented and unit-tested. The 0–48-hour forecast slider and checkpoint risk heatmap are implemented and build/test verified. Weather caching, saved trips, and browser UI/QA remain pending. No on-road or production validation is planned for this prototype.
 
 **Completion criteria:** The local prototype returns route alternatives with forecast-backed checkpoints, cargo-adjusted risk summaries, and a recommendation based on available weather and route data, even when some checkpoint forecasts are missing.
 
@@ -85,7 +85,7 @@ Verify:
 - API errors
 - Route selection
 - Checkpoint popups
-- Heatmap slider
+- Heatmap slider (implemented; browser QA pending)
 - Recent trip saving and reopening
 
 **Completion criteria:** The full application works locally using real external APIs.

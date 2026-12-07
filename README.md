@@ -23,7 +23,7 @@ RoadZilla compares routes using these priorities, in order:
 
 ## What the driver can see
 
-The route-results screen shows Geoapify truck-route alternatives, distance and drive time, Open-Meteo hourly weather, checkpoint risk, risk-mile summaries, route ranking, and the recommended route when forecast coverage is complete. Checkpoint popups show weather risk and any cargo-rule adjustment. The weather heatmap and 0–48-hour forecast slider remain planned.
+The route-results screen shows Geoapify truck-route alternatives, distance and drive time, Open-Meteo hourly weather, checkpoint risk, risk-mile summaries, route ranking, and a recommended route even when weather coverage is partial. Checkpoint popups show weather risk and any cargo-rule adjustment. The interactive 0–48-hour forecast slider updates checkpoint risk colors on the route map; unknown hours remain gray.
 
 RoadZilla is a student prototype for route comparison, not dispatch software or certified truck navigation. Forecasts are not observations of road conditions, checkpoint ETAs are proportional estimates, and weather risk thresholds are screening logic rather than official closure guidance. Verify official advisories and vehicle restrictions before driving.
 
@@ -102,8 +102,10 @@ The backend requests three route preferences (`balanced`, `short`, `less_maneuve
 
 ## Current prototype status
 
-- Implemented: trip form, Geoapify heavy-truck route alternatives and geometry, provider distance/drive time, MapLibre route overlay, start/finish markers, direction arrows, selectable route cards, backend checkpoint generation and proportional ETA, batched Open-Meteo hourly weather, cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and recommendation when forecast coverage is complete.
+- Implemented: trip form, Geoapify heavy-truck route alternatives and geometry, provider distance/drive time, MapLibre route overlay, start/finish markers, direction arrows, selectable route cards, backend checkpoint generation and proportional ETA, batched Open-Meteo hourly weather, cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and recommendation even with partial forecast coverage.
 - Implemented: origin/destination geocoding with Open-Meteo, coordinate-based map placement, and location-search error/loading states.
 - Implemented: Django route endpoint with server-side Geoapify API key, fixed heavy-truck profile, route alternatives, response validation, and provider error handling.
-- Not implemented yet: weather heatmap, forecast timeline, weather caching, and saved trip history.
+- Remaining: weather caching, saved trip history, and final responsive/browser QA.
 - Live Geoapify routing requires `GEOAPIFY_API_KEY` in `backend/.env`. Open-Meteo forecast endpoints currently require no API key for this prototype. See [the implementation checklist](docs/implementation-checklist.md) and [execution plan](docs/execution-plan.md).
+
+- Implemented: interactive 0–48 hour forecast timeline and checkpoint weather heatmap. Colors update by selected hour; unavailable forecast hours remain gray/unknown. Cargo wind rules are applied to the selected hour.

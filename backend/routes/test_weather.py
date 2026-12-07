@@ -61,6 +61,9 @@ class WeatherRiskTests(SimpleTestCase):
         self.assertEqual(route["checkpoints"][0]["weatherDescription"], "Overcast")
         self.assertEqual(route["checkpoints"][0]["windGustMph"], 47)
         self.assertTrue(route["checkpoints"][0]["weatherAvailable"])
+        self.assertEqual(len(route["checkpoints"][0]["hourlyForecast"]), 49)
+        self.assertEqual(route["checkpoints"][0]["hourlyForecast"][0]["offsetHours"], 0)
+        self.assertEqual(route["checkpoints"][0]["hourlyForecast"][-1]["offsetHours"], 48)
         self.assertEqual(get.call_count, 1)
 
     def test_outside_forecast_window_is_explicitly_unavailable(self):
