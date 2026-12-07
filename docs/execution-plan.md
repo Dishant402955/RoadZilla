@@ -72,7 +72,7 @@ Add:
 - Error handling (implemented)
 - Weather unit normalization (implemented)
 
-**Current status:** Geoapify heavy-truck routes, geometry, distance, drive time, checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. The backend seeks exactly three distinct paths and errors rather than duplicating paths. Cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and frontend risk summaries/recommendation are implemented and unit-tested. The 0–48-hour forecast slider and checkpoint risk heatmap are implemented and build/test verified. Weather caching is implemented with a 30-minute per-coordinate local-memory cache and tests for cache hits, expiry, and missing-weather handling. Saved trips and remaining responsive/browser QA remain pending. No on-road or production validation is planned for this prototype.
+**Current status:** Geoapify heavy-truck routes, geometry, distance, drive time, checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather-only risk thresholds are integrated. The backend seeks exactly three distinct paths and errors rather than duplicating paths. Cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and frontend risk summaries/recommendation are implemented and unit-tested. The 0–48-hour forecast slider and checkpoint risk heatmap are implemented and build/test verified. Weather caching is implemented with a 30-minute per-coordinate local-memory cache and tests for cache hits, expiry, and missing-weather handling. Saved trip history is implemented with Dexie/IndexedDB: completed analyses can be saved, listed, reopened from their stored route/weather snapshot without new API calls, and deleted. Empty-history and storage-error states are handled. Remaining work is responsive/browser QA and large-checkpoint/forecast-window edge testing. No on-road or production validation is planned for this prototype.
 
 **Completion criteria:** The local prototype returns route alternatives with forecast-backed checkpoints, cargo-adjusted risk summaries, and a recommendation based on available weather and route data, even when some checkpoint forecasts are missing.
 
@@ -86,7 +86,7 @@ Verify:
 - Route selection
 - Checkpoint popups
 - Heatmap slider (implemented; browser QA pending)
-- Recent trip saving and reopening
+- Recent trip saving and reopening (implemented with Dexie/IndexedDB; browser QA pending)
 
 **Completion criteria:** The full application works locally using real external APIs.
 

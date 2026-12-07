@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { SavedAnalysis } from "./tripHistory";
 import type { GeocodedLocation } from "./geocoding";
 import { fetchTruckRoutes, type RoutedPath, type RouteRiskSummary, type WeatherCheckpoint } from "./routeApi";
 import {
@@ -17,8 +18,9 @@ import {
   ClockCircleOutlined,
   EnvironmentFilled,
   SafetyOutlined,
+  SaveOutlined,
 } from "@ant-design/icons";
-import { Alert, Button, Card, Slider, Tag, Typography } from "antd";
+import { Alert, Button, Card, Slider, Tag, Typography, message } from "antd";
 
 const { Text, Title } = Typography;
 export type TripValues = {
@@ -33,7 +35,7 @@ export type TripValues = {
 };
 type Risk = "Low" | "Moderate" | "High" | "Severe" | "No Travel";
 type Checkpoint = WeatherCheckpoint;
-type Route = {
+export type Route = {
   id: string;
   name: string;
   description: string;
@@ -473,24 +475,31 @@ function MapView({
 export default function RouteResults({
   trip,
   onBack,
+  savedAnalysis,
+  onSave,
 }: {
   trip: TripValues;
   onBack: () => void;
+  savedAnalysis?: SavedAnalysis | null;
+  onSave: (record: Omit<SavedAnalysis, "id" | "savedAt">) => Promise<void>;
 }) {
-  const [routes, setRoutes] = useState<Route[]>([]);
-  const [selected, setSelected] = useState("route1");
-  const [loading, setLoading] = useState(true);
+  const [routes, setRoutes] = useState<Route[]>(savedAnalysis?.routes ?? []);
+  const [selected, setSelected] = useState(savedAnalysis?.selectedRouteId ?? "route1");
+  const [loading, setLoading] = useState(!savedAnalysis);
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
-  const [recommendedRouteId, setRecommendedRouteId] = useState<string | null>(null);
-  const [forecastHour, setForecastHour] = useState(0);
+  const [recommendedRouteId, setRecommendedRouteId] = useState<string | null>(savedAnalysis?.recommendedRouteId ?? null);
+  const [forecastHour, setForecastHour] = useState(savedAnalysis?.forecastHour ?? 0);
+  const [saving, setSaving] = useState(false);
   const [forecastStartTime, setForecastStartTime] = useState(() => {
+    if (savedAnalysis) return savedAnalysis.forecastStartTime;
     const start = new Date();
     start.setMinutes(0, 0, 0);
     return start.getTime();
   });
 
   useEffect(() => {
+    if (savedAnalysis) return;
     const controller = new AbortController();
     fetchTruckRoutes(trip, controller.signal)
       .then((response) => {
@@ -512,7 +521,7 @@ export default function RouteResults({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [trip, retryKey]);
+  }, [trip, retryKey, savedAnalysis]);
 
   if (loading) {
     return (
@@ -553,9 +562,42 @@ export default function RouteResults({
     <>
       <div className="results-heading">
         <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>
-          Edit trip
+          {savedAnalysis ? "Recent analyses" : "Edit trip"}
         </Button>
         <Title level={1}>Route options</Title>
+        <Button
+          icon={<SaveOutlined />}
+          loading={saving}
+          onClick={async () => {
+            setSaving(true);
+            try {
+              await onSave({
+                trip: {
+                  origin: trip.origin,
+                  destination: trip.destination,
+                  departureDate: trip.departureDate.format("YYYY-MM-DD"),
+                  departureTime: trip.departureTime,
+                  loadWeight: trip.loadWeight,
+                  checkpointMiles: trip.checkpointMiles,
+                  originLocation: trip.originLocation,
+                  destinationLocation: trip.destinationLocation,
+                },
+                routes,
+                selectedRouteId: selected,
+                recommendedRouteId,
+                forecastHour,
+                forecastStartTime,
+              });
+              message.success("Analysis saved to this browser.");
+            } catch {
+              message.error("Could not save this analysis. Check browser storage and try again.");
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          Save analysis
+        </Button>
       </div>
       {active.notices.length > 0 && (
         <Alert

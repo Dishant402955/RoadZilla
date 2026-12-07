@@ -106,7 +106,8 @@ The backend requests three route preferences (`balanced`, `short`, `less_maneuve
 - Implemented: origin/destination geocoding with Open-Meteo, coordinate-based map placement, and location-search error/loading states.
 - Implemented: 30-minute per-coordinate Open-Meteo response cache; cache misses are batched, expired entries are refetched, and absent weather values remain unknown.
 - Implemented: Django route endpoint with server-side Geoapify API key, fixed heavy-truck profile, route alternatives, response validation, and provider error handling.
-- Remaining: saved trip history and final responsive/browser QA.
+- Implemented: browser-local saved trip history with Dexie/IndexedDB, recent analyses, reopen without rerunning route/weather APIs, and delete. Saved records include trip inputs, route geometry, checkpoints/weather, risk summaries, recommendation, selected route, and forecast-hour state.
+- Remaining: final responsive/browser QA. Saved history stays in the current browser profile and is not synced to an account or backend.
 - Live Geoapify routing requires `GEOAPIFY_API_KEY` in `backend/.env`. Open-Meteo forecast endpoints currently require no API key for this prototype. See [the implementation checklist](docs/implementation-checklist.md) and [execution plan](docs/execution-plan.md).
 
 - Implemented: interactive 0–48 hour forecast timeline and checkpoint weather heatmap. Colors update by selected hour; unavailable forecast hours remain gray/unknown. Cargo wind rules are applied to the selected hour.

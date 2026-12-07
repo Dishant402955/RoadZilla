@@ -8,6 +8,9 @@ import {
   FieldTimeOutlined,
   SwapOutlined,
   TruckOutlined,
+  HistoryOutlined,
+  DeleteOutlined,
+  FolderOpenOutlined,
 } from "@ant-design/icons";
 import {
   Alert,
@@ -22,8 +25,11 @@ import {
   Select,
   Space,
   Typography,
+  Popconfirm,
+  message,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
+import { deleteAnalysis, listSavedAnalyses, saveAnalysis, type SavedAnalysis } from "./tripHistory";
 import "antd/dist/reset.css";
 
 const { Title, Text, Paragraph } = Typography;
@@ -40,6 +46,48 @@ type TripFormValues = {
 function App() {
   const [form] = Form.useForm<TripFormValues>();
   const [submittedTrip, setSubmittedTrip] = useState<TripValues | null>(null);
+  const [savedAnalysis, setSavedAnalysis] = useState<SavedAnalysis | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [savedAnalyses, setSavedAnalyses] = useState<SavedAnalysis[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  async function refreshHistory() {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      setSavedAnalyses(await listSavedAnalyses());
+    } catch {
+      setHistoryError("Browser storage is unavailable. Check storage permissions or available space.");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+
+  async function persistAnalysis(record: Omit<SavedAnalysis, "id" | "savedAt">) {
+    await saveAnalysis({ ...record, id: crypto.randomUUID(), savedAt: Date.now() });
+    await refreshHistory();
+  }
+
+  async function removeAnalysis(id: string) {
+    try {
+      await deleteAnalysis(id);
+      await refreshHistory();
+      message.success("Saved analysis deleted.");
+    } catch {
+      message.error("Could not delete this saved analysis.");
+    }
+  }
+
+  function openAnalysis(record: SavedAnalysis) {
+    setSubmittedTrip({
+      ...record.trip,
+      departureDate: dayjs(record.trip.departureDate),
+    });
+    setSavedAnalysis(record);
+    setShowHistory(false);
+  }
   const [geocoding, setGeocoding] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [selectedLocations, setSelectedLocations] = useState<{
@@ -64,6 +112,8 @@ function App() {
     setGeocoding(true);
     setLocationError(null);
     setSubmittedTrip(null);
+    setSavedAnalysis(null);
+    setShowHistory(false);
     try {
       const [origin, destination] = await Promise.all([
         selectedLocations.origin?.name === values.origin
@@ -82,6 +132,7 @@ function App() {
         );
         return;
       }
+      setSavedAnalysis(null);
       setSubmittedTrip({
         ...values,
         originLocation: origin,
@@ -107,6 +158,7 @@ function App() {
       destination: current.origin,
     }));
     setSubmittedTrip(null);
+    setSavedAnalysis(null);
   }
 
   return (
@@ -147,13 +199,54 @@ function App() {
         </header>
 
         <main className="page-content">
-          {submittedTrip ? (
+          {showHistory ? (
+            <section className="saved-history-page">
+              <div className="results-heading">
+                <Button type="text" icon={<EnvironmentOutlined />} onClick={() => setShowHistory(false)}>Back to planner</Button>
+                <Title level={1}>Recent analyses</Title>
+                <Text type="secondary">Saved only in this browser</Text>
+              </div>
+              {historyError && <Alert type="error" showIcon title={historyError} />}
+              {historyLoading ? (
+                <Alert type="info" title="Loading saved analyses…" />
+              ) : savedAnalyses.length === 0 ? (
+                <Card className="saved-analysis-empty">
+                  <Title level={4}>No saved analyses yet</Title>
+                  <Text type="secondary">Calculate a route and choose “Save analysis” to keep it here for later.</Text>
+                </Card>
+              ) : (
+                <div className="saved-analysis-list">
+                  {savedAnalyses.map((record) => (
+                    <Card key={record.id} className="saved-analysis-card">
+                      <div className="saved-analysis-details">
+                        <Text strong>{record.trip.origin} → {record.trip.destination}</Text>
+                        <Text type="secondary">{dayjs(record.trip.departureDate).format("MMM D, YYYY")} · {record.trip.departureTime} · {record.trip.loadWeight.toLocaleString()} lb cargo</Text>
+                        <Text type="secondary">Saved {dayjs(record.savedAt).format("MMM D, YYYY h:mm A")} · {record.routes.length} route options</Text>
+                      </div>
+                      <Space wrap>
+                        <Button type="primary" icon={<FolderOpenOutlined />} onClick={() => openAnalysis(record)}>Open</Button>
+                        <Popconfirm title="Delete this saved analysis?" description="This only removes the copy stored in this browser." okText="Delete" okButtonProps={{ danger: true }} onConfirm={() => void removeAnalysis(record.id)}>
+                          <Button danger icon={<DeleteOutlined />}>Delete</Button>
+                        </Popconfirm>
+                      </Space>
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : submittedTrip ? (
             <Suspense
               fallback={<Alert type="info" title="Loading route map…" />}
             >
               <RouteResults
                 trip={submittedTrip as TripValues}
-                onBack={() => setSubmittedTrip(null)}
+                onBack={() => {
+                  setSubmittedTrip(null);
+                  if (savedAnalysis) setShowHistory(true);
+                  setSavedAnalysis(null);
+                }}
+                savedAnalysis={savedAnalysis}
+                onSave={persistAnalysis}
               />
             </Suspense>
           ) : (
@@ -169,6 +262,11 @@ function App() {
                 </div>
               </div>
 
+              <div className="planner-history-action">
+                <Button icon={<HistoryOutlined />} onClick={() => { setShowHistory(true); void refreshHistory(); }}>
+                  Recent analyses{savedAnalyses.length ? ` (${savedAnalyses.length})` : ""}
+                </Button>
+              </div>
               <div className="planner-layout">
                 <Card
                   className="trip-card"

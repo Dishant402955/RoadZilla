@@ -501,7 +501,7 @@ a {
 }
 .results-heading {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   margin-bottom: 16px;
@@ -837,6 +837,10 @@ a {
     grid-template-columns: auto minmax(0, 1fr);
     gap: 8px;
   }
+  .results-heading > .ant-btn:last-child:not(:first-child) {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
   .results-heading > .ant-btn {
     margin-left: -8px;
   }
@@ -1060,4 +1064,52 @@ a {
   color: #697586;
   font-size: 12px;
   font-weight: 600;
+}
+
+/* Browser-local saved route analyses */
+.planner-history-action {
+  display: flex;
+  justify-content: flex-end;
+  margin: -10px 0 18px;
+}
+.saved-history-page {
+  display: grid;
+  gap: 18px;
+}
+.saved-analysis-list {
+  display: grid;
+  gap: 12px;
+}
+.saved-analysis-card .ant-card-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.saved-analysis-details {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.saved-analysis-empty {
+  text-align: center;
+  padding: 18px;
+}
+@media (max-width: 640px) {
+  .saved-analysis-card .ant-card-body {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .saved-analysis-card .ant-space {
+    width: 100%;
+  }
+  .saved-analysis-card .ant-space .ant-btn {
+    flex: 1;
+  }
+  .planner-history-action {
+    justify-content: stretch;
+  }
+  .planner-history-action .ant-btn {
+    width: 100%;
+  }
 }

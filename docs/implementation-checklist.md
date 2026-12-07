@@ -50,16 +50,16 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 ### Recent trips
 
-- [ ] Save completed mock trip analyses in IndexedDB using Dexie
-- [ ] Show recent trips
-- [ ] Reopen a saved trip
-- [ ] Handle empty history and storage errors
+- [x] Save completed trip analyses in IndexedDB using Dexie
+- [x] Show recent saved analyses
+- [x] Reopen a saved analysis from its stored snapshot without refetching routes/weather
+- [x] Handle empty history and storage errors
 
 ### Frontend completion checks
 
-- [ ] Trip flow works end-to-end with mock data
+- [ ] Trip flow works end-to-end with mock data (live API flow implemented; full browser QA pending)
 - [ ] Map interactions work
-- [ ] Saved trips can be reopened
+- [x] Saved analyses can be reopened
 - [ ] Responsive layout checked on desktop and mobile
 
 ## Phase 2: Backend Foundation
