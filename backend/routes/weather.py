@@ -8,11 +8,14 @@ from math import atan2, cos, radians, sin, sqrt
 from typing import Any
 
 import requests
+from django.core.cache import cache
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 HISTORICAL_FORECAST_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 WEATHER_TIMEOUT = (3, 12)
 MAX_LOCATIONS_PER_REQUEST = 25
+WEATHER_CACHE_TTL_SECONDS = 30 * 60
+WEATHER_CACHE_VERSION = "v1"
 
 
 def _segment_miles(a: list[float], b: list[float]) -> float:
@@ -202,10 +205,9 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
     provider_failed = False
 
     def fetch_weather_batch(url: str, day: str, source: str, batch: list[dict[str, Any]]):
+        hourly_fields = "temperature_2m,precipitation_probability,rain,snowfall,wind_speed_10m,wind_gusts_10m,weather_code"
         params = {
-            "latitude": ",".join(f"{e['checkpoint']['coordinate'][1]:.6f}" for e in batch),
-            "longitude": ",".join(f"{e['checkpoint']['coordinate'][0]:.6f}" for e in batch),
-            "hourly": "temperature_2m,precipitation_probability,rain,snowfall,wind_speed_10m,wind_gusts_10m,weather_code",
+            "hourly": hourly_fields,
             "temperature_unit": "fahrenheit",
             "wind_speed_unit": "mph",
             "precipitation_unit": "inch",
@@ -213,19 +215,53 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
         }
         if url == FORECAST_URL:
             params["forecast_days"] = 16
+            cache_window = "rolling-forecast"
         else:
             params["start_hour"] = f"{day}T00:00"
             params["end_hour"] = f"{(date.fromisoformat(day) + timedelta(days=1)).isoformat()}T00:00"
+            cache_window = day
+
+        # Cache coordinates independently so overlapping routes reuse weather
+        # even when their checkpoint batches contain different locations.
+        cached_locations: list[dict[str, Any] | None] = []
+        cache_keys: list[str] = []
+        missing_entries: list[dict[str, Any]] = []
+        for entry in batch:
+            lon, lat = entry["checkpoint"]["coordinate"]
+            key = "roadzilla:weather:{}:{}:{}:{}:{}".format(
+                WEATHER_CACHE_VERSION, url.rsplit("/", 1)[-1], cache_window,
+                f"{lat:.6f}", f"{lon:.6f}")
+            cache_keys.append(key)
+            cached = cache.get(key)
+            if isinstance(cached, dict) and isinstance(cached.get("hourly"), dict):
+                cached_locations.append(cached)
+            else:
+                cached_locations.append(None)
+                missing_entries.append(entry)
+
+        if not missing_entries:
+            return batch, cached_locations, None
+
+        params["latitude"] = ",".join(f"{e['checkpoint']['coordinate'][1]:.6f}" for e in missing_entries)
+        params["longitude"] = ",".join(f"{e['checkpoint']['coordinate'][0]:.6f}" for e in missing_entries)
         try:
             response = requests.get(url, params=params, timeout=WEATHER_TIMEOUT)
             if not response.ok:
                 raise requests.RequestException(f"Open-Meteo HTTP {response.status_code}")
-            locations = _parse_api_locations(response.json(), len(batch))
-            if len(locations) != len(batch):
+            locations = _parse_api_locations(response.json(), len(missing_entries))
+            if len(locations) != len(missing_entries):
                 raise ValueError("Open-Meteo returned a mismatched location count")
-            return batch, locations, None
+            by_entry = {id(entry): location for entry, location in zip(missing_entries, locations)}
+            result_locations = []
+            for entry, cached, key in zip(batch, cached_locations, cache_keys):
+                location = cached if cached is not None else by_entry[id(entry)]
+                if cached is None and isinstance(location, dict) and isinstance(location.get("hourly"), dict):
+                    cache.set(key, location, WEATHER_CACHE_TTL_SECONDS)
+                result_locations.append(location)
+            return batch, result_locations, None
         except (requests.RequestException, ValueError, TypeError):
-            return batch, None, "Weather provider did not return usable forecast data."
+            # Keep valid cache hits usable if the provider fails for cache misses.
+            return batch, cached_locations, "Weather provider did not return usable forecast data."
 
     # Weather batches are independent too. Bound concurrency to avoid flooding
     # Open-Meteo while overlapping network latency for long cross-country trips.
@@ -244,12 +280,12 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
     for batch, locations, batch_error in batch_results:
         if batch_error:
             provider_failed = True
-            for entry in batch:
-                entry["checkpoint"]["weatherError"] = batch_error
-            continue
-
+        locations = locations or [None] * len(batch)
         for entry, location in zip(batch, locations):
             cp = entry["checkpoint"]
+            if location is None:
+                cp["weatherError"] = batch_error or "Weather provider did not return usable forecast data."
+                continue
             source = cp.get("weatherSource")
             hourly = location.get("hourly") if isinstance(location, dict) else None
             times = hourly.get("time") if isinstance(hourly, dict) else None
@@ -301,10 +337,11 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
             snowfall_cm = _number(hourly, "snowfall", index)
             snow_inches = snowfall_cm / 2.54 if snowfall_cm is not None else None
             code = _number(hourly, "weather_code", index)
+            has_weather = any(value is not None for value in (wind, gust, rain, snow_inches, code))
             cp.update({
-                "weatherAvailable": True,
+                "weatherAvailable": has_weather,
                 "weatherSource": source,
-                "weatherDescription": _weather_description(code),
+                "weatherDescription": _weather_description(code) if has_weather else "Weather conditions unavailable",
                 "windMph": wind,
                 "windGustMph": gust,
                 "rainInPerHour": rain,
@@ -312,8 +349,8 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
                 "temperatureF": _number(hourly, "temperature_2m", index),
                 "precipitationProbability": _number(hourly, "precipitation_probability", index),
                 "weatherCode": int(code) if code is not None else None,
-                "risk": _risk_level(gust if gust is not None else wind, rain, snow_inches),
-                "weatherError": None,
+                "risk": _risk_level(gust if gust is not None else wind, rain, snow_inches) if has_weather else None,
+                "weatherError": None if has_weather else "Weather values are unavailable for this checkpoint.",
             })
 
     available = sum(1 for entry in entries if entry["checkpoint"].get("weatherAvailable"))

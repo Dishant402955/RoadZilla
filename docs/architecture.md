@@ -25,7 +25,7 @@ The application generates route alternatives, analyzes weather along each route,
 ### External APIs
 - Geoapify Routing API (`heavy_truck` profile and route preferences)
 - Open-Meteo Geocoding API
-- Open-Meteo Forecast API (planned)
+- Open-Meteo Forecast API
 
 ### Hosting
 - Vercel for the frontend
@@ -34,9 +34,9 @@ The application generates route alternatives, analyzes weather along each route,
 
 ## System Architecture
 
-The frontend handles user interaction and map visualization. Django validates trip input, retrieves truck routes from Geoapify, creates route checkpoints, estimates checkpoint arrival times, and enriches them with Open-Meteo hourly weather and weather-only risk. Cargo-specific risk adjustment, risk-mile summaries, and route recommendation remain planned.
+The frontend handles user interaction and map visualization. Django validates trip input, retrieves truck routes from Geoapify, creates route checkpoints, estimates checkpoint arrival times, and enriches them with Open-Meteo hourly weather and weather-only risk. Cargo-specific risk adjustment, risk-mile summaries, and route recommendation are implemented in the route analysis layer.
 
-The backend communicates with Geoapify and Open-Meteo. It returns normalized route geometry, distance, duration, vehicle-profile metadata, provider notices, checkpoint coordinates and estimated arrival times, hourly weather values, and weather-only risk. Missing weather is marked unavailable.
+The backend communicates with Geoapify and Open-Meteo. It returns normalized route geometry, distance, duration, vehicle-profile metadata, provider notices, checkpoint coordinates and estimated arrival times, hourly weather values, and weather-only risk. Missing weather is marked unavailable. Raw hourly responses are cached by rounded coordinate and forecast/archive window for 30 minutes in Django local-memory cache; cache entries are process-local and expire automatically.
 
 ## External APIs
 

@@ -1,12 +1,19 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+from django.core.cache import cache
 from django.test import SimpleTestCase
 
 from .weather import _risk_level, enrich_route_weather
 
 
 class WeatherRiskTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+
+    def tearDown(self):
+        cache.clear()
+
     def test_risk_thresholds_match_project_screening(self):
         self.assertEqual(_risk_level(24.9, 0.0, 0.0), "Low")
         self.assertEqual(_risk_level(25.0, 0.0, 0.0), "Moderate")
@@ -65,6 +72,96 @@ class WeatherRiskTests(SimpleTestCase):
         self.assertEqual(route["checkpoints"][0]["hourlyForecast"][0]["offsetHours"], 0)
         self.assertEqual(route["checkpoints"][0]["hourlyForecast"][-1]["offsetHours"], 48)
         self.assertEqual(get.call_count, 1)
+
+    def test_weather_cache_reuses_coordinate_forecast_on_repeat_request(self):
+        departure = datetime.now(timezone.utc) + timedelta(days=1)
+        departure = departure.replace(minute=0, second=0, microsecond=0)
+        route = {
+            "id": "route-cache",
+            "distanceMiles": 69.0,
+            "durationSeconds": 7200,
+            "coordinates": [[-122.0, 37.0], [-121.0, 37.0]],
+        }
+
+        class FakeResponse:
+            ok = True
+            def __init__(self, params):
+                self.params = params
+            def json(self):
+                count = len(self.params["latitude"].split(","))
+                start = datetime.now(timezone.utc).date()
+                times = [(datetime.combine(start, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(16 * 24 + 1)]
+                return [{"hourly": {"time": times, "wind_speed_10m": [12] * len(times), "weather_code": [0] * len(times)}} for _ in range(count)]
+
+        with patch("routes.weather.requests.get", side_effect=lambda url, params, timeout: FakeResponse(params)) as get:
+            first = enrich_route_weather([dict(route)], departure.isoformat(), 25)
+            second = enrich_route_weather([dict(route)], departure.isoformat(), 25)
+
+        self.assertEqual(first["status"], "available")
+        self.assertEqual(second["status"], "available")
+        self.assertEqual(get.call_count, 1, "second identical route should use coordinate cache")
+
+    def test_expired_weather_cache_entry_triggers_provider_fetch(self):
+        from .weather import FORECAST_URL, WEATHER_CACHE_VERSION, _make_checkpoint_shells
+
+        departure = datetime.now(timezone.utc) + timedelta(days=1)
+        departure = departure.replace(minute=0, second=0, microsecond=0)
+        route = {
+            "id": "route-expired-cache",
+            "distanceMiles": 50.0,
+            "durationSeconds": 3600,
+            "coordinates": [[-122.0, 37.0], [-121.0, 37.0]],
+        }
+        entries = _make_checkpoint_shells([route], departure, 25)
+        lon, lat = entries[0]["checkpoint"]["coordinate"]
+        key = "roadzilla:weather:{}:{}:{}:{}:{}".format(
+            WEATHER_CACHE_VERSION, FORECAST_URL.rsplit("/", 1)[-1], "rolling-forecast",
+            f"{lat:.6f}", f"{lon:.6f}")
+        cache.set(key, {"hourly": {"time": []}}, timeout=0)
+        self.assertIsNone(cache.get(key), "zero-TTL cache entry should already be expired")
+
+        class FakeResponse:
+            ok = True
+            def __init__(self, params):
+                self.params = params
+            def json(self):
+                count = len(self.params["latitude"].split(","))
+                start = datetime.now(timezone.utc).date()
+                times = [(datetime.combine(start, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(16 * 24 + 1)]
+                return [{"hourly": {"time": times, "wind_speed_10m": [15] * len(times), "weather_code": [0] * len(times)}} for _ in range(count)]
+
+        with patch("routes.weather.requests.get", side_effect=lambda url, params, timeout: FakeResponse(params)) as get:
+            status = enrich_route_weather([route], departure.isoformat(), 25)
+        self.assertEqual(status["status"], "available")
+        get.assert_called_once()
+
+    def test_missing_weather_values_remain_unknown_not_low(self):
+        departure = datetime.now(timezone.utc) + timedelta(days=1)
+        route = {
+            "id": "route-missing-weather",
+            "distanceMiles": 50.0,
+            "durationSeconds": 3600,
+            "coordinates": [[-122.0, 37.0], [-121.0, 37.0]],
+        }
+
+        class EmptyWeatherResponse:
+            ok = True
+            def __init__(self, params):
+                self.params = params
+            def json(self):
+                count = len(self.params["latitude"].split(","))
+                start = datetime.now(timezone.utc).date()
+                times = [(datetime.combine(start, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(16 * 24 + 1)]
+                return [{"hourly": {"time": times}} for _ in range(count)]
+
+        with patch("routes.weather.requests.get", side_effect=lambda url, params, timeout: EmptyWeatherResponse(params)):
+            status = enrich_route_weather([route], departure.isoformat(), 25)
+
+        cp = route["checkpoints"][0]
+        self.assertEqual(status["status"], "unavailable")
+        self.assertFalse(cp["weatherAvailable"])
+        self.assertIsNone(cp["risk"])
+        self.assertEqual(cp["weatherDescription"], "Weather conditions unavailable")
 
     def test_outside_forecast_window_is_explicitly_unavailable(self):
         departure = datetime.now(timezone.utc) + timedelta(days=30)

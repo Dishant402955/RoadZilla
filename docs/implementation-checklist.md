@@ -253,3 +253,10 @@ This checklist tracks implementation progress. Mark a task complete only after i
 5. Finish local prototype QA, documentation, and demo walkthrough. On-road/production validation is out of scope.
 
 Current map visuals are still prototype data. Do not use them for real-world dispatch or safety decisions.
+
+## Weather cache
+
+- [x] Cache Open-Meteo hourly responses by rounded checkpoint coordinate and forecast/archive window
+- [x] Expire cached responses after 30 minutes and refetch on cache miss/expiry
+- [x] Keep missing weather values explicitly unknown rather than assigning Low risk
+- [x] Add automated tests for cache reuse, expiry, and missing weather

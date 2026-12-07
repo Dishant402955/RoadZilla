@@ -27,6 +27,7 @@ ROOT_URLCONF = "roadzilla.urls"
 TEMPLATES = []
 WSGI_APPLICATION = "roadzilla.wsgi.application"
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "db.sqlite3"}}
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "roadzilla-weather-cache", "TIMEOUT": 1800, "OPTIONS": {"MAX_ENTRIES": 2000}}}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True
 TIME_ZONE = "UTC"
