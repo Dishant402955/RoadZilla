@@ -353,6 +353,73 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
                 "weatherError": None if has_weather else "Weather values are unavailable for this checkpoint.",
             })
 
+    # Fetch a separate live/current snapshot for each checkpoint. The arrival
+    # forecast above may be historical or future; current conditions always use
+    # the live forecast endpoint and are displayed separately in the map popup.
+    current_fields = "temperature_2m,precipitation,rain,showers,snowfall,wind_speed_10m,wind_gusts_10m,weather_code"
+    for offset in range(0, len(entries), MAX_LOCATIONS_PER_REQUEST):
+        batch = entries[offset:offset + MAX_LOCATIONS_PER_REQUEST]
+        if not batch:
+            continue
+        params = {
+            "latitude": ",".join(f"{e['checkpoint']['coordinate'][1]:.6f}" for e in batch),
+            "longitude": ",".join(f"{e['checkpoint']['coordinate'][0]:.6f}" for e in batch),
+            "current": current_fields,
+            "temperature_unit": "fahrenheit",
+            "wind_speed_unit": "mph",
+            "precipitation_unit": "inch",
+            "timezone": "UTC",
+        }
+        try:
+            response = requests.get(FORECAST_URL, params=params, timeout=WEATHER_TIMEOUT)
+            if not response.ok:
+                raise requests.RequestException(f"Open-Meteo HTTP {response.status_code}")
+            locations = _parse_api_locations(response.json(), len(batch))
+            if len(locations) != len(batch):
+                raise ValueError("Open-Meteo returned a mismatched current-weather location count")
+            for entry, location in zip(batch, locations):
+                current = location.get("current") if isinstance(location, dict) else None
+                if not isinstance(current, dict):
+                    continue
+                cp = entry["checkpoint"]
+                wind = _number(current, "wind_speed_10m", 0) if isinstance(current.get("wind_speed_10m"), list) else current.get("wind_speed_10m")
+                gust = _number(current, "wind_gusts_10m", 0) if isinstance(current.get("wind_gusts_10m"), list) else current.get("wind_gusts_10m")
+                rain = current.get("rain")
+                showers = current.get("showers")
+                precipitation = current.get("precipitation")
+                rain_value = float(rain if rain is not None else showers if showers is not None else precipitation) if any(v is not None for v in (rain, showers, precipitation)) else None
+                snow_cm = current.get("snowfall")
+                snow_inches = float(snow_cm) / 2.54 if snow_cm is not None else None
+                code = current.get("weather_code")
+                try:
+                    code = int(code) if code is not None else None
+                except (TypeError, ValueError):
+                    code = None
+                try:
+                    wind = float(wind) if wind is not None else None
+                    gust = float(gust) if gust is not None else None
+                    temperature = float(current.get("temperature_2m")) if current.get("temperature_2m") is not None else None
+                except (TypeError, ValueError):
+                    wind, gust, temperature = None, None, None
+                has_current = any(v is not None for v in (wind, gust, rain_value, snow_inches, code, temperature))
+                cp["currentWeather"] = {
+                    "weatherAvailable": has_current,
+                    "time": current.get("time"),
+                    "weatherDescription": _weather_description(code) if has_current else "Current conditions unavailable",
+                    "temperatureF": temperature,
+                    "windMph": wind,
+                    "windGustMph": gust,
+                    "rainInPerHour": rain_value,
+                    "snowInPerHour": snow_inches,
+                    "weatherCode": code,
+                    "risk": _risk_level(gust if gust is not None else wind, rain_value, snow_inches) if has_current else None,
+                }
+        except (requests.RequestException, ValueError, TypeError):
+            # Current observations are supplemental. Keep the arrival forecast
+            # usable even if this additional request fails.
+            for entry in batch:
+                entry["checkpoint"]["currentWeather"] = {"weatherAvailable": False, "weatherDescription": "Current conditions unavailable"}
+
     available = sum(1 for entry in entries if entry["checkpoint"].get("weatherAvailable"))
     forecast_start = now.replace(minute=0, second=0, microsecond=0)
     return {

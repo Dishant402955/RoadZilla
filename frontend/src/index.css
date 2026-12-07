@@ -940,6 +940,39 @@ a {
 .checkpoint-popup-weather b {
   color: #243447;
 }
+.checkpoint-popup-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 9px;
+}
+.checkpoint-popup-columns > section { min-width: 0; }
+.checkpoint-popup-columns > section > strong,
+.checkpoint-popup-current > strong {
+  display: block;
+  margin-bottom: 5px;
+  color: #263648;
+  font-size: 11px;
+}
+.checkpoint-popup-current {
+  padding-left: 10px;
+  border-left: 1px solid #e5eaf0;
+}
+.checkpoint-popup-current small {
+  display: block;
+  margin-bottom: 8px;
+  color: #84909d;
+  font-size: 10px;
+}
+@media (max-width: 520px) {
+  .checkpoint-popup-columns { grid-template-columns: minmax(0, 1fr); }
+  .checkpoint-popup-current {
+    padding-left: 0;
+    padding-top: 9px;
+    border-left: 0;
+    border-top: 1px solid #e5eaf0;
+  }
+}
 .checkpoint-popup-note {
   padding-top: 7px;
   border-top: 1px solid #edf0f3;

@@ -42,6 +42,8 @@ class WeatherRiskTests(SimpleTestCase):
                 day = datetime.now(timezone.utc).date()
                 start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
                 times = [(start + timedelta(hours=hour)).strftime("%Y-%m-%dT%H:%M") for hour in range(16 * 24 + 1)]
+                if "current" in self.params:
+                    return [{"current": {"time": "2026-12-07T12:00", "temperature_2m": 68, "precipitation": 0.1, "rain": 0.1, "showers": 0, "snowfall": 0, "wind_speed_10m": 18, "wind_gusts_10m": 24, "weather_code": 2}} for _ in range(count)]
                 return [
                     {
                         "hourly": {
@@ -71,7 +73,9 @@ class WeatherRiskTests(SimpleTestCase):
         self.assertEqual(len(route["checkpoints"][0]["hourlyForecast"]), 49)
         self.assertEqual(route["checkpoints"][0]["hourlyForecast"][0]["offsetHours"], 0)
         self.assertEqual(route["checkpoints"][0]["hourlyForecast"][-1]["offsetHours"], 48)
-        self.assertEqual(get.call_count, 1)
+        self.assertEqual(route["checkpoints"][0]["currentWeather"]["weatherDescription"], "Partly cloudy")
+        self.assertEqual(route["checkpoints"][0]["currentWeather"]["windGustMph"], 24)
+        self.assertEqual(get.call_count, 2, "arrival forecast and current snapshot are fetched separately")
 
     def test_weather_cache_reuses_coordinate_forecast_on_repeat_request(self):
         departure = datetime.now(timezone.utc) + timedelta(days=1)
@@ -99,7 +103,7 @@ class WeatherRiskTests(SimpleTestCase):
 
         self.assertEqual(first["status"], "available")
         self.assertEqual(second["status"], "available")
-        self.assertEqual(get.call_count, 1, "second identical route should use coordinate cache")
+        self.assertEqual(get.call_count, 3, "forecast is cached; current conditions are refreshed on each request")
 
     def test_expired_weather_cache_entry_triggers_provider_fetch(self):
         from .weather import FORECAST_URL, WEATHER_CACHE_VERSION, _make_checkpoint_shells
@@ -133,7 +137,7 @@ class WeatherRiskTests(SimpleTestCase):
         with patch("routes.weather.requests.get", side_effect=lambda url, params, timeout: FakeResponse(params)) as get:
             status = enrich_route_weather([route], departure.isoformat(), 25)
         self.assertEqual(status["status"], "available")
-        get.assert_called_once()
+        self.assertEqual(get.call_count, 2, "forecast fetch plus current-conditions fetch")
 
     def test_missing_weather_values_remain_unknown_not_low(self):
         departure = datetime.now(timezone.utc) + timedelta(days=1)
@@ -173,7 +177,7 @@ class WeatherRiskTests(SimpleTestCase):
         }
         with patch("routes.weather.requests.get") as get:
             status = enrich_route_weather([route], departure.isoformat(), 25)
-        get.assert_not_called()
+        get.assert_called_once()  # current weather can still be shown even when the trip forecast is out of range
         self.assertEqual(status["status"], "unavailable")
         self.assertIsNone(route["checkpoints"][0]["risk"])
         self.assertFalse(route["checkpoints"][0]["weatherAvailable"])
