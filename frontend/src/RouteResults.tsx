@@ -251,14 +251,13 @@ function MapView({
         : `<section class="checkpoint-popup-current"><strong>Current weather</strong><small>Current conditions unavailable</small></section>`;
       popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${cp.risk ? colors[cp.risk] : "#888888"}"></span><strong>${riskLabel}</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-note">ETA forecast ${arrivalLabel} · ${arrival.weatherSource ?? "No weather source"}<br>Map timeline ${mapTimeLabel}</div><div class="checkpoint-popup-columns"><section><strong>At estimated arrival</strong>${weatherDetails}</section>${currentDetails}</div>`;
       popup.hidden = false;
-      const left = Math.max(
-        12,
-        Math.min(point.x + 14, map.getContainer().clientWidth - 312),
-      );
-      const top = Math.max(
-        12,
-        Math.min(point.y - 70, map.getContainer().clientHeight - 270),
-      );
+      const mapWidth = map.getContainer().clientWidth;
+      const mapHeight = map.getContainer().clientHeight;
+      const popupWidth = popup.offsetWidth;
+      const popupHeight = popup.offsetHeight;
+      const left = Math.max(12, Math.min(point.x + 14, mapWidth - popupWidth - 12));
+      const preferredTop = point.y - Math.min(90, popupHeight * 0.35);
+      const top = Math.max(12, Math.min(preferredTop, mapHeight - popupHeight - 12));
       popup.style.left = `${left}px`;
       popup.style.top = `${top}px`;
       popup.querySelector("button")?.addEventListener("click", hidePopup);
