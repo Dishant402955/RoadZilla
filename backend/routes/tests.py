@@ -11,6 +11,8 @@ from .geoapify_routing import (
     calculate_truck_routes,
     normalize_geoapify_response,
     _routes_are_same_path,
+    _checkpoint_difference_ratio,
+    _routes_meet_checkpoint_diversity,
 )
 
 
@@ -55,6 +57,18 @@ class GeoapifyResponseTests(TestCase):
         base = {"coordinates": [[-122, 37], [-121.5, 37.5], [-121, 38]]}
         alternate = {"coordinates": [[-122, 37], [-121.5, 37.9], [-121, 38]]}
         self.assertFalse(_routes_are_same_path(alternate, base))
+
+    def test_checkpoint_diversity_rejects_routes_that_share_checkpoint_corridor(self):
+        base = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36], [-98, 37]]}
+        near_duplicate = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36.01], [-98, 37]]}
+        self.assertLess(_checkpoint_difference_ratio(near_duplicate, base, 25), 0.50)
+        self.assertFalse(_routes_meet_checkpoint_diversity(near_duplicate, base, 25))
+
+    def test_checkpoint_diversity_accepts_routes_with_half_or_more_distinct_checkpoints(self):
+        base = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36], [-98, 37]]}
+        alternate = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36.5], [-98, 37.8]]}
+        self.assertGreaterEqual(_checkpoint_difference_ratio(alternate, base, 25), 0.50)
+        self.assertTrue(_routes_meet_checkpoint_diversity(alternate, base, 25))
 
 
 class RoutingEndpointTests(TestCase):
@@ -201,15 +215,17 @@ class RoutingEndpointTests(TestCase):
                 if "location:" in self.params.get("avoid", ""):
                     location_text = self.params["avoid"].split("location:", 1)[1].split("|", 1)[0]
                     avoid_lat, avoid_lon = (float(value) for value in location_text.split(",", 1))
-                    if avoid_lon < -121.55:
+                    if avoid_lon < -121.70:
                         coords = [[-122, 37], [-121.8, 37.05], [-121.4, 37.7], [-121, 38]]
-                    else:
+                    elif avoid_lon < -121.40:
                         coords = [[-122, 37], [-121.8, 37.45], [-121.4, 37.3], [-121, 38]]
+                    else:
+                        coords = [[-122, 37], [-121.9037, 37.1252], [-122.0204, 38.1046], [-121.6605, 37.7820], [-121, 38]]
                 elif self.route_type == "short":
                     coords = [[-122, 37], [-121.5, 37.5], [-121, 38]]
                 else:
                     coords = [[-122, 37], [-121, 38]]
-                return {"type": "FeatureCollection", "features": [feature(coords, 5000, 600)]}
+                return {"type": "FeatureCollection", "features": [feature(coords, 160934.4, 3600)]}
         def fake_get(url, params, timeout):
             return FakeResponse(params["type"], params)
         with patch.dict(os.environ, {"GEOAPIFY_API_KEY": "test-key"}), patch(
@@ -223,6 +239,10 @@ class RoutingEndpointTests(TestCase):
         self.assertTrue({"tolls", "ferries", "highways"}.issubset({call.kwargs["params"].get("avoid") for call in get.call_args_list}))
         self.assertEqual(len(result["routes"]), 3)
         self.assertEqual(len({tuple(tuple(point) for point in route["coordinates"]) for route in result["routes"]}), 3)
+        for route_index, route in enumerate(result["routes"]):
+            for other in result["routes"][route_index + 1:]:
+                self.assertTrue(_routes_meet_checkpoint_diversity(route, other, self.body["checkpointMiles"]))
+            self.assertGreaterEqual(route["checkpointDiversityPercent"], 50)
         self.assertEqual(result["vehicleProfile"]["vehicleType"], "heavy_truck")
         self.assertIn("fixed heavy_truck", result["vehicleProfile"]["description"])
 
@@ -236,7 +256,7 @@ class RoutingEndpointTests(TestCase):
         with patch.dict(os.environ, {"GEOAPIFY_API_KEY": "test-key"}), patch(
             "routes.geoapify_routing.requests.get", return_value=FakeResponse()
         ):
-            with self.assertRaisesRegex(RoutingProviderError, "three distinct truck routes"):
+            with self.assertRaisesRegex(RoutingProviderError, "three truck routes with at least 50% distinct checkpoints"):
                 calculate_truck_routes(self.body)
 
     def test_rejects_estimated_gross_weight_above_40_metric_tonnes(self):

@@ -13,7 +13,9 @@ REQUEST_TIMEOUT = (4, 18)
 HEAVY_TRUCK_MAX_WEIGHT_KG = 40_000
 ROUTE_TYPES = ("balanced", "short", "less_maneuvers", "avoid_tolls", "avoid_ferries", "avoid_highways")
 TARGET_ROUTE_COUNT = 3
-MAX_LOCATION_ALTERNATIVES = 30
+MAX_LOCATION_ALTERNATIVES = 60
+CHECKPOINT_DIFFERENCE_THRESHOLD = 0.50
+CHECKPOINT_MATCH_RADIUS_METERS = 4_828.0  # 3 miles
 
 
 class RoutingConfigurationError(Exception):
@@ -107,6 +109,72 @@ def _point_at_fraction(coordinates: list[list[float]], fraction: float) -> list[
             a, b = coordinates[index - 1], coordinates[index]
             return [a[0] + (b[0] - a[0]) * ratio, a[1] + (b[1] - a[1]) * ratio]
     return coordinates[-1][:]
+
+
+def _point_to_segment_meters(point: list[float], start: list[float], end: list[float]) -> float:
+    """Approximate point-to-road-segment distance in a local metric plane."""
+    lat0 = math.radians(point[1])
+    meters_per_lon = 111_320.0 * max(0.01, math.cos(lat0))
+    meters_per_lat = 110_540.0
+    px, py = 0.0, 0.0
+    ax = (start[0] - point[0]) * meters_per_lon
+    ay = (start[1] - point[1]) * meters_per_lat
+    bx = (end[0] - point[0]) * meters_per_lon
+    by = (end[1] - point[1]) * meters_per_lat
+    dx, dy = bx - ax, by - ay
+    length_squared = dx * dx + dy * dy
+    if length_squared <= 1e-9:
+        return math.hypot(ax - px, ay - py)
+    fraction = max(0.0, min(1.0, -(ax * dx + ay * dy) / length_squared))
+    return math.hypot(ax + fraction * dx, ay + fraction * dy)
+
+
+def _checkpoint_positions(route: dict[str, Any], interval_miles: float) -> list[list[float]]:
+    coordinates = route.get("coordinates") or []
+    distance = float(route.get("distanceMiles") or 0.0)
+    if len(coordinates) < 2 or distance <= 0 or interval_miles <= 0:
+        return []
+    # Compare mileage-spaced route checkpoints, excluding the shared origin.
+    # On short trips, adapt the comparison interval to retain at least four
+    # interior/end samples; otherwise a single shared destination would make
+    # every alternative impossible to distinguish mathematically.
+    effective_interval = min(interval_miles, distance / 4.0)
+    miles: list[float] = []
+    current = effective_interval
+    while current < distance:
+        miles.append(current)
+        current += effective_interval
+    if not miles or distance - miles[-1] > effective_interval * 0.35:
+        miles.append(distance)
+    return [_point_at_fraction(coordinates, mile / distance) for mile in miles]
+
+
+def _checkpoint_difference_ratio(route: dict[str, Any], other: dict[str, Any], interval_miles: float) -> float:
+    """Fraction of route checkpoints more than 3 mi from the other road path."""
+    checkpoints = _checkpoint_positions(route, interval_miles)
+    other_coordinates = other.get("coordinates") or []
+    if not checkpoints or len(other_coordinates) < 2:
+        return 0.0
+    # Resample to a bounded polyline for predictable cost while preserving road
+    # corridor shape; point-to-segment distance avoids vertex-density bias.
+    road = _resample_route(other_coordinates, samples=256)
+    segments = list(zip(road, road[1:]))
+    different = 0
+    for checkpoint in checkpoints:
+        nearest = min(_point_to_segment_meters(checkpoint, a, b) for a, b in segments)
+        if nearest > CHECKPOINT_MATCH_RADIUS_METERS:
+            different += 1
+    return different / len(checkpoints)
+
+
+def _routes_meet_checkpoint_diversity(
+    route: dict[str, Any], other: dict[str, Any], interval_miles: float,
+) -> bool:
+    """Require at least half of each route's checkpoints to be distinct."""
+    return (
+        _checkpoint_difference_ratio(route, other, interval_miles) >= CHECKPOINT_DIFFERENCE_THRESHOLD
+        and _checkpoint_difference_ratio(other, route, interval_miles) >= CHECKPOINT_DIFFERENCE_THRESHOLD
+    )
 
 
 def _routes_are_same_path(candidate: dict[str, Any], existing: dict[str, Any]) -> bool:
@@ -239,10 +307,18 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
 
     errors = [error for _, error in strategy_results.values() if error is not None]
     routes: list[dict[str, Any]] = []
+    checkpoint_interval = float(request_data.get("checkpointMiles", 25))
+    if checkpoint_interval not in (10.0, 25.0, 50.0):
+        checkpoint_interval = 25.0
 
     def add_unique(route: dict[str, Any] | None) -> bool:
-        if route is None or any(_routes_are_same_path(route, existing) for existing in routes):
+        if route is None:
             return False
+        for existing in routes:
+            if _routes_are_same_path(route, existing):
+                return False
+            if not _routes_meet_checkpoint_diversity(route, existing, checkpoint_interval):
+                return False
         routes.append(route)
         return True
 
@@ -252,48 +328,58 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
             continue
         add_unique(route)
 
-    # Keep probing alternate road segments until three genuinely different
-    # paths are found or the bounded provider-attempt budget is exhausted.
+    # Probe alternative corridors in small batches. Each candidate must pass
+    # both full-path geometry dedupe and the explicit >=50% checkpoint
+    # difference requirement against every already-selected route. Stop early
+    # once three qualified routes exist to avoid burning unnecessary API calls.
     attempts_used = 0
     attempted_points: set[tuple[tuple[float, float], ...]] = set()
     while len(routes) < TARGET_ROUTE_COUNT and attempts_used < MAX_LOCATION_ALTERNATIVES:
-        avoid_points: list[list[float]] = []
-        # Try several interior points on every known route. Points are selected
-        # by traveled distance so dense/sparse GeoJSON vertices do not bias the
-        # avoidance locations. Avoiding the middle of a route is more likely to
-        # force a real corridor change than avoiding near an endpoint.
+        avoid_points: list[list[list[float]]] = []
         for route in routes:
             coords = route["coordinates"]
-            sampled = [_point_at_fraction(coords, fraction) for fraction in (0.20, 0.35, 0.50, 0.65, 0.80)]
-            # Geoapify accepts multiple location barriers in one avoid list.
-            # Blocking a short sequence along a corridor is much more likely to
-            # expose a genuinely different road path than a single point.
-            for start in range(3):
-                barrier_set = sampled[start:start + 3]
+            sampled = [_point_at_fraction(coords, fraction) for fraction in (0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85)]
+            for start_index in range(len(sampled) - 2):
+                barrier_set = sampled[start_index:start_index + 3]
                 key = tuple((round(point[0], 5), round(point[1], 5)) for point in barrier_set)
                 if key not in attempted_points:
-                    attempted_points.add(key)
                     avoid_points.append(barrier_set)
         remaining = MAX_LOCATION_ALTERNATIVES - attempts_used
         avoid_points = avoid_points[:remaining]
         if not avoid_points:
             break
-        attempts_used += len(avoid_points)
-        with ThreadPoolExecutor(max_workers=min(6, len(avoid_points))) as executor:
-            futures = {executor.submit(fetch_strategy, f"location_alternative_{attempts_used - len(avoid_points) + i + 1}", barrier_set): barrier_set
-                       for i, barrier_set in enumerate(avoid_points)}
+        # Use a small request batch and evaluate as responses arrive. Mark only
+        # barriers actually sent; unsent candidates must remain available next
+        # iteration or the search can stall after its first six requests.
+        batch = avoid_points[:6]
+        for barrier_set in batch:
+            attempted_points.add(tuple((round(point[0], 5), round(point[1], 5)) for point in barrier_set))
+        attempts_used += len(batch)
+        with ThreadPoolExecutor(max_workers=len(batch)) as executor:
+            futures = {executor.submit(fetch_strategy, f"location_alternative_{attempts_used - len(batch) + i + 1}", barrier_set): barrier_set
+                       for i, barrier_set in enumerate(batch)}
             for future in as_completed(futures):
                 route_type, route, error = future.result()
                 if error is not None:
                     errors.append(error)
                 if route is not None:
                     route["name"] = "Road-avoidance alternative"
-                    route["description"] = "Geoapify heavy-truck route · multi-segment road-corridor avoidance alternative"
+                    route["description"] = "Geoapify heavy-truck route · alternative corridor, checkpoint-diversity verified"
                     add_unique(route)
+                if len(routes) >= TARGET_ROUTE_COUNT:
+                    break
 
     routes = routes[:TARGET_ROUTE_COUNT]
     for index, route in enumerate(routes, start=1):
         route["id"] = f"route{index}"
+
+    if len(routes) == TARGET_ROUTE_COUNT:
+        for route in routes:
+            ratios = [
+                _checkpoint_difference_ratio(route, other, checkpoint_interval)
+                for other in routes if other is not route
+            ]
+            route["checkpointDiversityPercent"] = int(math.floor(min(ratios) * 100 + 1e-9)) if ratios else 100
 
     if len(routes) < TARGET_ROUTE_COUNT:
         for error_type in (RoutingConfigurationError, RoutingRateLimitError, RoutingTimeoutError):
@@ -303,7 +389,11 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
         generic_error = next((error for error in errors if error is not None), None)
         if generic_error is not None:
             raise generic_error
-        raise RoutingProviderError("Could not find three distinct truck routes for this trip. Try nearby endpoints or a different trip; the road network may not offer three viable alternatives.")
+        raise RoutingProviderError(
+            "Could not find three truck routes with at least 50% distinct checkpoints per route pair. "
+            "The road network or routing provider may not offer three sufficiently different truck corridors "
+            "for this trip. Try a longer trip or nearby endpoints."
+        )
     return {
         "provider": "Geoapify Routing API",
         "vehicleProfile": {
@@ -316,7 +406,7 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
         "routes": routes,
         "warnings": [
             "Geoapify uses a fixed heavy_truck profile, not your exact truck dimensions, axle load, or trailer configuration.",
-            "Exactly three materially distinct road corridors are required. Route similarity is checked along the full geometry; tiny local detours are rejected. Additional requests place multiple distance-based barriers along existing corridors to probe alternate roads, and the request fails rather than showing duplicates if three viable truck paths cannot be found.",
+            "Exactly three materially distinct road corridors are required. Every pair must pass full-geometry deduplication and have at least 50% of mileage-spaced checkpoints more than 3 miles from the other route's road geometry, measured in both directions. Additional bounded requests probe alternate corridors; the API returns an error rather than near-duplicates when the road network/provider cannot satisfy this rule.",
             "Check actual vehicle restrictions and local road conditions. This prototype is not certified navigation or a guarantee of legal passage.",
         ],
     }
