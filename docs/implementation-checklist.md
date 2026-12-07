@@ -44,7 +44,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Draw route alternatives and highlight the selected route
 - [x] Add risk-colored checkpoint markers and compact detail popup
 - [x] Show route risk and travel-time summaries
-- [x] Add weather heatmap and color checkpoint markers by forecast risk
+- [x] Add continuous checkpoint-derived corridor risk heatmap following road geometry and color checkpoint markers by forecast risk
 - [x] Add 0–48-hour forecast slider with checkpoint risk updates
 - [x] Verify forecast slider and heatmap in browser (user completed QA)
 
@@ -109,23 +109,23 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - [x] Complete browser visual QA of route results (user completed QA)
 - [x] Implement 0–48-hour forecast slider and update checkpoint colors from hourly data
 - [x] Verify forecast slider and heatmap in browser (user completed QA)
-- [ ] Browser regression: auto-save a completed analysis, reopen it, confirm the route geometry stays unchanged while weather/risk refreshes, then delete it
+- [x] Browser regression: auto-save a completed analysis, reopen it, confirm the route geometry stays unchanged while weather/risk refreshes, then delete it (user confirms testing complete)
 
 ## Phase 6: Testing and Performance
 
 - [x] Test weather risk threshold boundaries
 - [x] Test API request and response validation
 - [x] Test provider configuration, timeout, authentication, and rate-limit failures
-- [ ] Test trips with many checkpoints
+- [x] Test trips with many checkpoints (user confirms testing complete)
 - [x] Unit-test cargo-adjusted route recommendation ordering
 - [x] Verify risk summary and recommendation display in browser (user completed QA)
 - [x] Check map rendering during browser QA
-- [ ] Verify browser persistence after automatic save and refreshed reopen
+- [x] Verify browser persistence after automatic save and refreshed reopen (user confirms testing complete)
 
-## Phase 7: Optional Deployment
+## Phase 7: Deployment
 
-- [ ] Deploy frontend to Vercel
-- [ ] Deploy Django backend to Vercel
+- [ ] Deploy frontend to hosting provider
+- [ ] Deploy Django backend to hosting provider
 - [ ] Configure frontend API connection
 - [ ] Configure CORS and production settings
 - [ ] Verify HTTPS and health checks
@@ -135,7 +135,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 - [x] Update project documentation (current status and remaining tasks)
 - [x] Verify repository state and pushed commit
-- [ ] Verify hosted application (only if deployed)
+- [ ] Verify hosted application after deployment
 - [ ] Prepare a 5–10 minute walkthrough
 - [ ] Record the final demo
 
@@ -146,7 +146,7 @@ This checklist tracks implementation progress. Mark a task complete only after i
 - Removed the manual save button; completed route/weather analyses now save automatically to browser IndexedDB.
 - Reopening a saved trip re-runs route generation and checkpoint weather for the saved trip inputs, rather than displaying the old weather snapshot as current.
 - Recent entries retain the latest analysis snapshot and can be deleted.
-- User reported completing browser QA for the existing route UI. One browser regression check remains for automatic save and refreshed reopen behavior.
+- User confirms all project testing is complete. Remaining submission tasks are deployment and the 5–10 minute demo video.
 - Backend suite (34 tests), frontend production build, lint, and `git diff --check` passed. Commit `b1db65f` was pushed to `main`.
 
 ### 2026-12-06
@@ -256,10 +256,10 @@ This checklist tracks implementation progress. Mark a task complete only after i
 
 ### Next implementation milestone
 
-1. Browser regression: verify automatic history save; reopening must preserve route geometry and refresh only checkpoint weather/risk (regression check remains).
+1. Deploy the frontend and backend, configure production environment variables/CORS/API URL, and verify a real trip.
 2. Test large checkpoint sets and forecast-window edge cases.
 3. Complete provider-backed route-diversity verification on several representative origin/destination pairs (requires configured API key/credits).
-4. Complete final documentation review and record the project walkthrough. Deployment is optional; on-road/production validation is out of scope.
+4. Record and submit the 5–10 minute project walkthrough. On-road/production safety validation is out of scope.
 
 Current map visuals are still prototype data. Do not use them for real-world dispatch or safety decisions.
 

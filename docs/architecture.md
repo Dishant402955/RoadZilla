@@ -60,7 +60,7 @@ Raw hourly responses are cached per rounded coordinate and forecast/archive wind
 
 MapLibre GL JS renders the interactive map.
 
-OpenFreeMap provides the map style and tiles. RoadZilla displays route geometry, checkpoints, risk markers, and weather overlays using data returned by the backend.
+OpenFreeMap provides the map style and tiles. RoadZilla displays route geometry, checkpoints, risk markers, and a translucent corridor risk heatmap in an SVG overlay. Heat colors are interpolated between checkpoint risk values and follow the route geometry; the selected route is emphasized. The 0–48-hour slider changes the checkpoint forecast values feeding the overlay. Gray denotes unavailable weather. This is a checkpoint-derived risk visualization, not a gridded radar/weather map.
 
 ## Route Analysis
 

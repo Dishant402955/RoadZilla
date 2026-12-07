@@ -205,6 +205,7 @@ function MapView({
     popup.hidden = true;
     ref.current.appendChild(popup);
 
+    const geometryCache = new Map<string, { coordinates: [number, number][]; cumulative: number[]; total: number }>();
     const hidePopup = () => {
       popup.hidden = true;
       popup.innerHTML = "";
@@ -265,7 +266,153 @@ function MapView({
         marker.appendChild(arrow);
         defs.appendChild(marker);
       });
+      // Heatmap definitions are kept in the same SVG as the routes so the
+      // weather layer follows map pan/zoom exactly and remains below markers.
+      const heatBlur = document.createElementNS(svg.namespaceURI, "filter");
+      heatBlur.setAttribute("id", "weather-heat-blur");
+      heatBlur.setAttribute("x", "-40%");
+      heatBlur.setAttribute("y", "-40%");
+      heatBlur.setAttribute("width", "180%");
+      heatBlur.setAttribute("height", "180%");
+      const blur = document.createElementNS(svg.namespaceURI, "feGaussianBlur");
+      blur.setAttribute("stdDeviation", "8");
+      heatBlur.appendChild(blur);
+      defs.appendChild(heatBlur);
       svg.appendChild(defs);
+
+      const heatLayer = document.createElementNS(svg.namespaceURI, "g");
+      heatLayer.setAttribute("class", "weather-heatmap-layer");
+      heatLayer.setAttribute("aria-label", "Interpolated checkpoint weather risk heatmap");
+      const unknownHeatColor = "#8995a3";
+      const heatColor = (checkpoint: Checkpoint | undefined) =>
+        checkpoint?.weatherAvailable && checkpoint.risk ? colors[checkpoint.risk] : unknownHeatColor;
+      const addHeatSegment = (
+        route: Route,
+        segmentIndex: number,
+        points: { x: number; y: number }[],
+        fromCheckpoint: Checkpoint | undefined,
+        toCheckpoint: Checkpoint | undefined,
+        opacity: number,
+      ) => {
+        if (points.length < 2) return;
+        const pathData = points.map((point, index) => `${index ? "L" : "M"}${point.x},${point.y}`).join(" ");
+        const gradient = document.createElementNS(svg.namespaceURI, "linearGradient");
+        const gradientId = `weather-gradient-${route.id}-${segmentIndex}`.replace(/[^a-zA-Z0-9_-]/g, "-");
+        gradient.setAttribute("id", gradientId);
+        gradient.setAttribute("gradientUnits", "userSpaceOnUse");
+        gradient.setAttribute("x1", String(points[0].x));
+        gradient.setAttribute("y1", String(points[0].y));
+        gradient.setAttribute("x2", String(points[points.length - 1].x));
+        gradient.setAttribute("y2", String(points[points.length - 1].y));
+        [["0%", heatColor(fromCheckpoint)], ["100%", heatColor(toCheckpoint)]].forEach(([offset, color]) => {
+          const stop = document.createElementNS(svg.namespaceURI, "stop");
+          stop.setAttribute("offset", offset);
+          stop.setAttribute("stop-color", color);
+          gradient.appendChild(stop);
+        });
+        defs.appendChild(gradient);
+
+        const glow = document.createElementNS(svg.namespaceURI, "path");
+        glow.setAttribute("d", pathData);
+        glow.setAttribute("fill", "none");
+        glow.setAttribute("stroke", `url(#${gradientId})`);
+        glow.setAttribute("stroke-width", "38");
+        glow.setAttribute("stroke-linecap", "round");
+        glow.setAttribute("stroke-linejoin", "round");
+        glow.setAttribute("opacity", String(opacity));
+        glow.setAttribute("filter", "url(#weather-heat-blur)");
+        glow.setAttribute("pointer-events", "none");
+        heatLayer.appendChild(glow);
+
+        const core = document.createElementNS(svg.namespaceURI, "path");
+        core.setAttribute("d", pathData);
+        core.setAttribute("fill", "none");
+        core.setAttribute("stroke", `url(#${gradientId})`);
+        core.setAttribute("stroke-width", "23");
+        core.setAttribute("stroke-linecap", "round");
+        core.setAttribute("stroke-linejoin", "round");
+        core.setAttribute("opacity", String(opacity * 0.62));
+        core.setAttribute("pointer-events", "none");
+        heatLayer.appendChild(core);
+      };
+
+      // Draw the selected route's heat corridor last so it remains legible
+      // where alternative routes overlap.
+      const heatRoutes = [...currentRoutes].sort(
+        (a, b) => Number(a.id === currentSelected) - Number(b.id === currentSelected),
+      );
+      heatRoutes.forEach((route) => {
+        const routeCheckpoints = [...route.checkpoints].sort((a, b) => a.mile - b.mile);
+        if (route.coordinates.length < 2 || routeCheckpoints.length === 0) return;
+        // Checkpoint mile positions are projected proportionally onto the actual
+        // road geometry, then each interval is drawn using the road vertices.
+        // This creates a continuous corridor without connecting checkpoints by
+        // straight-line chords across bends or cities.
+        let geometry = geometryCache.get(route.id);
+        if (!geometry || geometry.coordinates !== route.coordinates) {
+          const cumulative = [0];
+          const milesBetween = (a: [number, number], b: [number, number]) => {
+            const rad = Math.PI / 180;
+            const lat1 = a[1] * rad, lat2 = b[1] * rad;
+            const dLat = (b[1] - a[1]) * rad, dLon = (b[0] - a[0]) * rad;
+            const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+            return 3958.8 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
+          };
+          for (let i = 1; i < route.coordinates.length; i++) {
+            cumulative.push(cumulative[i - 1] + milesBetween(route.coordinates[i - 1], route.coordinates[i]));
+          }
+          geometry = { coordinates: route.coordinates, cumulative, total: cumulative[cumulative.length - 1] };
+          geometryCache.set(route.id, geometry);
+        }
+        const cumulative = geometry.cumulative;
+        const geometryMiles = geometry.total;
+        if (!geometryMiles) return;
+        const checkpoints = [
+          { ...routeCheckpoints[0], mile: 0 },
+          ...routeCheckpoints,
+          { ...routeCheckpoints[routeCheckpoints.length - 1], mile: route.distance },
+        ];
+        const lowerBound = (target: number) => {
+          let low = 0, high = cumulative.length;
+          while (low < high) {
+            const mid = (low + high) >>> 1;
+            if (cumulative[mid] < target) low = mid + 1;
+            else high = mid;
+          }
+          return low;
+        };
+        const coordinateAtMile = (mile: number) => {
+          const target = Math.max(0, Math.min(geometryMiles, (mile / Math.max(route.distance, 0.01)) * geometryMiles));
+          const index = Math.max(1, lowerBound(target));
+          if (index >= route.coordinates.length) return route.coordinates[route.coordinates.length - 1];
+          const start = cumulative[index - 1], span = cumulative[index] - start;
+          const ratio = span > 0 ? (target - start) / span : 0;
+          return [
+            route.coordinates[index - 1][0] + (route.coordinates[index][0] - route.coordinates[index - 1][0]) * ratio,
+            route.coordinates[index - 1][1] + (route.coordinates[index][1] - route.coordinates[index - 1][1]) * ratio,
+          ] as [number, number];
+        };
+        const pathPointsBetween = (fromMile: number, toMile: number) => {
+          const from = Math.max(0, Math.min(geometryMiles, fromMile / Math.max(route.distance, 0.01) * geometryMiles));
+          const to = Math.max(from, Math.min(geometryMiles, toMile / Math.max(route.distance, 0.01) * geometryMiles));
+          const points: [number, number][] = [coordinateAtMile(fromMile)];
+          const firstVertex = lowerBound(from);
+          const afterLastVertex = lowerBound(to);
+          for (let i = Math.max(1, firstVertex); i < afterLastVertex && i < route.coordinates.length - 1; i++) {
+            if (cumulative[i] > from && cumulative[i] < to) points.push(route.coordinates[i]);
+          }
+          points.push(coordinateAtMile(toMile));
+          return points.map((coordinate) => map.project(coordinate));
+        };
+        for (let i = 0; i < checkpoints.length - 1; i++) {
+          const from = checkpoints[i], to = checkpoints[i + 1];
+          if (to.mile <= from.mile) continue;
+          const points = pathPointsBetween(from.mile, to.mile);
+          const opacity = route.id === currentSelected ? 0.34 : 0.15;
+          addHeatSegment(route, i, points, from, to, opacity);
+        }
+      });
+      svg.appendChild(heatLayer);
 
       currentRoutes.forEach((route) => {
         const active = route.id === currentSelected;
@@ -735,7 +882,7 @@ export default function RouteResults({
               marks={{ 0: "Now", 12: "+12h", 24: "+24h", 36: "+36h", 48: "+48h" }}
               aria-label="Select forecast hour"
             />
-            <Text type="secondary" className="forecast-timeline-note">Checkpoint colors update to the selected forecast hour. Gray means weather data is unavailable.</Text>
+            <Text type="secondary" className="forecast-timeline-note">The route-corridor risk heatmap and checkpoint colors update to this hour. Gray means weather data is unavailable.</Text>
           </div>
           <MapView
             routes={forecastRoutes}
@@ -765,8 +912,15 @@ export default function RouteResults({
               <Text strong>{active.riskSummary ? `${active.riskSummary.noTravelMiles} mi` : "Unavailable"}</Text>
             </div>
           </div>
+          <div className="map-heatmap-legend" aria-label="Weather risk heatmap legend">
+            <strong>Weather risk heatmap</strong>
+            <span>Interpolated along each road corridor from checkpoint forecasts</span>
+            <div className="map-heatmap-gradient" aria-hidden="true" />
+            <div className="map-heatmap-scale"><span>Low</span><span>Moderate</span><span>High</span><span>Severe</span><span>No Travel</span></div>
+            <span className="map-heatmap-unknown"><i /> Gray = unavailable / unknown</span>
+          </div>
           <div className="map-legend">
-            <span className="map-legend-note">Forecast risk</span>
+            <span className="map-legend-note">Checkpoint risk</span>
             {(["Low", "Moderate", "High", "Severe", "No Travel"] as Risk[]).map((risk) => (
               <span key={risk}>
                 <i style={{ background: colors[risk] }} />

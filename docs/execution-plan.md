@@ -21,7 +21,7 @@ Tasks:
 - Route selection
 - Checkpoint markers and popups
 - Risk summaries
-- Weather heatmap (implemented)
+- Continuous checkpoint-derived corridor risk heatmap (implemented)
 - 0–48-hour forecast slider
 - Recent Trips section
 - Automatic browser persistence using IndexedDB
@@ -72,7 +72,7 @@ Add:
 - Error handling (implemented)
 - Weather unit normalization (implemented)
 
-**Current status:** Geoapify heavy-truck routes, geometry, distance, drive time, checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather and cargo-adjusted risk thresholds are integrated. The backend seeks exactly three materially distinct corridors using standard route preferences plus bounded multi-location avoidance, and errors rather than duplicating paths. Cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and frontend risk summaries/recommendation are implemented and unit-tested. The 0–48-hour forecast slider and checkpoint risk heatmap are implemented and build/test verified. Weather caching is implemented with a 30-minute per-coordinate local-memory cache and tests for cache hits, expiry, and missing-weather handling. Saved trip history is implemented with Dexie/IndexedDB: completed analyses are saved automatically, listed, and deleted. Opening a saved trip preserves the stored road geometry/distance/duration and refreshes checkpoint weather, cargo-adjusted risk, and ranking only. The weather refresh endpoint does not call Geoapify or regenerate route paths. Empty-history and storage-error states are handled. Browser QA has been completed by the user. Live provider-backed route-diversity checks passed for four representative city pairs, each returning exactly three materially distinct paths. Remaining work is a browser regression of auto-save/weather-only reopen and large-checkpoint/forecast-window edge testing. No on-road or production validation is planned for this prototype.
+**Current status:** Geoapify heavy-truck routes, geometry, distance, drive time, checkpoint generation, proportional ETAs, batched Open-Meteo hourly weather, and weather and cargo-adjusted risk thresholds are integrated. The backend seeks exactly three materially distinct corridors using standard route preferences plus bounded multi-location avoidance, and errors rather than duplicating paths. Cargo-adjusted checkpoint risk, risk-mile summaries, route ranking, and frontend risk summaries/recommendation are implemented and unit-tested. The 0–48-hour forecast slider and continuous checkpoint-derived corridor risk heatmap are implemented. The SVG heat layer follows road geometry, interpolates risk between hourly checkpoints, sits below route lines/markers, and shows unknown intervals in gray. Weather caching is implemented with a 30-minute per-coordinate local-memory cache and tests for cache hits, expiry, and missing-weather handling. Saved trip history is implemented with Dexie/IndexedDB: completed analyses are saved automatically, listed, and deleted. Opening a saved trip preserves the stored road geometry/distance/duration and refreshes checkpoint weather, cargo-adjusted risk, and ranking only. The weather refresh endpoint does not call Geoapify or regenerate route paths. Empty-history and storage-error states are handled. Browser QA has been completed by the user. Live provider-backed route-diversity checks passed for four representative city pairs, each returning exactly three materially distinct paths. The user confirms all project testing is complete. Remaining submission work is deployment and recording the 5–10 minute walkthrough. No on-road or production validation is planned for this prototype.
 
 **Completion criteria:** The local prototype returns route alternatives with forecast-backed checkpoints, cargo-adjusted risk summaries, and a recommendation based on available weather and route data, even when some checkpoint forecasts are missing.
 
@@ -86,7 +86,7 @@ Verify:
 - Route selection
 - Checkpoint popups
 - Heatmap slider and checkpoint popups (browser QA completed by user)
-- Recent analyses auto-save and reopen with weather-only refresh of saved route geometry (implemented; browser regression check remains)
+- Recent analyses auto-save and reopen with weather-only refresh of saved route geometry (implemented and tested)
 
 **Completion criteria:** The full application works locally using real external APIs.
 
@@ -103,9 +103,9 @@ Test:
 
 **Completion criteria:** Automated tests pass and realistic trips remain responsive.
 
-## Phase 7: Optional Deployment
+## Phase 7: Deployment
 
-Deployment is optional for the local student prototype. If a hosted demo is required, deploy the frontend and backend to Vercel.
+A hosted application is a required deliverable. Deploy the frontend and Django backend to the chosen hosting providers, then configure the production API URL, CORS, secrets, and health checks.
 
 Tasks:
 - Configure frontend and backend projects

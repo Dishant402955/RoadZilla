@@ -23,7 +23,7 @@ RoadZilla compares routes using these priorities, in order:
 
 ## What the driver can see
 
-The route-results screen shows Geoapify truck-route alternatives, distance and drive time, Open-Meteo hourly weather, checkpoint risk, risk-mile summaries, route ranking, and a recommended route even when weather coverage is partial. Checkpoint popups show weather risk and any cargo-rule adjustment. The interactive 0–48-hour forecast slider updates checkpoint risk colors on the route map; unknown hours remain gray.
+The route-results screen shows Geoapify truck-route alternatives, distance and drive time, Open-Meteo hourly weather, checkpoint risk, risk-mile summaries, route ranking, and a recommended route even when weather coverage is partial. Checkpoint popups show weather risk and any cargo-rule adjustment. The interactive 0–48-hour forecast slider updates a continuous, translucent weather-risk heatmap along the actual road geometry and the checkpoint markers. The corridor heatmap interpolates risk between forecast checkpoints; it is not a radar/grid weather layer. Unknown checkpoint intervals are gray, never low-risk.
 
 RoadZilla is a student prototype for route comparison, not dispatch software or certified truck navigation. Forecasts are not observations of road conditions, checkpoint ETAs are proportional estimates, and weather risk thresholds are screening logic rather than official closure guidance. Verify official advisories and vehicle restrictions before driving.
 
@@ -107,7 +107,7 @@ The backend requests six standard heavy-truck strategies (balanced, short, fewer
 - Implemented: 30-minute per-coordinate Open-Meteo response cache; cache misses are batched, expired entries are refetched, and absent weather values remain unknown.
 - Implemented: Django route endpoint with server-side Geoapify API key, fixed heavy-truck profile, route alternatives, response validation, and provider error handling.
 - Implemented: automatic browser-local trip history with Dexie/IndexedDB, recent analyses, and delete. Completed analyses are saved automatically. Opening a saved trip reuses its stored route geometry, distance, and duration, and refreshes checkpoint weather and cargo-adjusted risk only. It does not rerun route generation or show the old weather snapshot as current.
-- Remaining: browser regression-check the auto-save/weather-only reopen flow, exercise route diversity on several real origin/destination pairs (provider/API dependent), test large-checkpoint and forecast-window edges, and record the demo; deployment is optional. Saved history stays in the current browser profile and is not synced to an account or backend.
+- Remaining deliverables: deploy the frontend/backend and record the 5–10 minute walkthrough. The user confirms project testing is complete. Saved history stays in the current browser profile and is not synced to an account or backend.
 - Live Geoapify routing requires `GEOAPIFY_API_KEY` in `backend/.env`. Open-Meteo forecast endpoints currently require no API key for this prototype. See [the implementation checklist](docs/implementation-checklist.md) and [execution plan](docs/execution-plan.md).
 
-- Implemented: interactive 0–48 hour forecast timeline and checkpoint weather heatmap. Colors update by selected hour; unavailable forecast hours remain gray/unknown. Cargo wind rules are applied to the selected hour.
+- Implemented: interactive 0–48 hour forecast timeline, continuous checkpoint-derived risk heatmap along route geometry, and forecast-colored checkpoint markers. Heat colors interpolate between hourly checkpoint risks; unknown intervals are gray/unknown. Cargo wind rules are applied to the selected hour.
