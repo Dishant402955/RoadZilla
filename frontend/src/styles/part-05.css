@@ -1,0 +1,176 @@
+.map-panel {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #dfe4e9;
+  border-radius: 7px;
+  background: #fff;
+}
+.map-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 17px;
+  border-bottom: 1px solid #e9edf1;
+}
+.map-panel-header > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.map-panel-header .ant-typography-strong {
+  font-size: 13px;
+}
+.map-panel-header .ant-typography-secondary {
+  font-size: 11px;
+}
+.map-panel-header .ant-tag {
+  margin: 0;
+  font-size: 10px;
+}
+.forecast-timeline {
+  padding: 13px 20px 9px;
+  border-bottom: 1px solid #e9edf1;
+  background: #fbfcfd;
+}
+.forecast-timeline-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 3px;
+  font-size: 12px;
+}
+.forecast-timeline .ant-slider {
+  margin: 16px 8px 24px;
+}
+.forecast-timeline .ant-slider-mark-text {
+  font-size: 10px;
+  white-space: nowrap;
+}
+.forecast-timeline-note {
+  display: block;
+  font-size: 10px;
+  margin-top: 1px;
+}
+.route-map {
+  width: 100%;
+  height: 490px;
+  background: #e8edf1;
+}
+.map-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 17px;
+  border-top: 1px solid #e9edf1;
+}
+.map-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.map-summary .ant-typography-secondary {
+  font-size: 10px;
+}
+.map-summary .ant-typography-strong {
+  font-size: 12px;
+}
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 13px;
+  padding: 0 17px 14px;
+  color: #6e7a89;
+  font-size: 10px;
+}
+.map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.map-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.checkpoint-card.ant-card {
+  border: 1px solid #dfe4e9;
+  border-radius: 7px;
+}
+.checkpoint-card .ant-card-head {
+  min-height: 44px;
+  padding: 0 15px;
+}
+.checkpoint-card .ant-card-head-title {
+  padding: 12px 0;
+  font-size: 12px;
+}
+.checkpoint-card .ant-card-body {
+  padding: 14px 15px;
+}
+.checkpoint-card .ant-typography {
+  font-size: 11px;
+  line-height: 1.6;
+}
+.checkpoint-detail-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.checkpoint-weather {
+  display: flex;
+  gap: 16px;
+  margin: 9px 0;
+  color: #6e7a89;
+  font-size: 11px;
+}
+.checkpoint-weather strong {
+  color: #2d3b4b;
+}
+@media (max-width: 900px) {
+  .results-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .route-map {
+    height: 420px;
+  }
+}
+@media (max-width: 560px) {
+  .results-workspace {
+    width: calc(100vw - 28px);
+  }
+  .results-heading {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+  }
+  .results-heading > .ant-btn:last-child:not(:first-child) {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+  .results-heading > .ant-btn {
+    margin-left: -8px;
+  }
+  .trip-summary {
+    padding: 14px;
+  }
+  .trip-summary-details {
+    gap: 12px 20px;
+  }
+  .trip-summary-route {
+    gap: 7px;
+  }
+  .results-heading h1.ant-typography {
+    font-size: 25px;
+  }
+  .route-map {
+    height: 340px;
+  }
+  .route-metrics {
+    gap: 5px;
+  }
+  .route-metrics .ant-typography-strong {
+    font-size: 12px;
+  }
+}

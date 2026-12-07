@@ -1,0 +1,173 @@
+
+/* SVG route overlay sits above map tiles and below map controls. */
+.route-map-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+.route-checkpoint-dot {
+  cursor: pointer;
+}
+.route-checkpoint-dot:hover {
+  stroke: #152b43;
+  stroke-width: 3.5;
+}
+
+.checkpoint-map-popup {
+  position: absolute;
+  z-index: 5;
+  width: 520px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 15px 16px 13px;
+  border: 1px solid rgba(20, 39, 59, 0.12);
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 8px 28px rgba(24, 39, 55, 0.22);
+  color: #263648;
+  pointer-events: auto;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.checkpoint-map-popup[hidden] {
+  display: none;
+}
+.checkpoint-popup-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 9px;
+}
+.checkpoint-popup-risk {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 9px;
+  border-radius: 50%;
+}
+.checkpoint-popup-mile {
+  margin-left: auto;
+  color: #697789;
+  font-weight: 600;
+}
+.checkpoint-popup-top button {
+  margin-left: 4px;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: #7a8795;
+  cursor: pointer;
+  font-size: 19px;
+  line-height: 1;
+}
+.checkpoint-popup-location {
+  margin: 7px 0 9px;
+  color: #243447;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.checkpoint-popup-arrival {
+  margin-top: 10px;
+}
+.checkpoint-popup-arrival > strong {
+  display: block;
+  margin-bottom: 7px;
+  color: #263648;
+  font-size: 11px;
+}
+.checkpoint-popup-weather {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 12px;
+  padding-bottom: 8px;
+}
+.checkpoint-popup-weather span {
+  color: #6c7a8a;
+}
+.checkpoint-popup-weather b {
+  color: #243447;
+}
+.checkpoint-popup-note {
+  padding-top: 7px;
+  border-top: 1px solid #edf0f3;
+  color: #84909d;
+  font-size: 10px;
+}
+
+/* Make the map a deliberate route-planning surface rather than a bare tile view. */
+.route-map {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #e6edf2;
+}
+.route-map .maplibregl-canvas {
+  outline: none;
+}
+.route-map .maplibregl-ctrl-group {
+  overflow: hidden;
+  border: 1px solid rgba(28, 47, 68, 0.14);
+  border-radius: 9px;
+  box-shadow: 0 3px 12px rgba(26, 43, 60, 0.16);
+}
+.route-map-overlay {
+  z-index: 3;
+}
+.route-endpoint-pin {
+  fill: #fff;
+  stroke: #19354f;
+  stroke-width: 3;
+  filter: drop-shadow(0 2px 3px rgba(15, 32, 48, 0.35));
+}
+.route-endpoint-start .route-endpoint-pin {
+  fill: #1f9d67;
+  stroke: #fff;
+}
+.route-endpoint-finish .route-endpoint-pin {
+  fill: #d84b4b;
+  stroke: #fff;
+}
+.route-endpoint-letter {
+  fill: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  pointer-events: none;
+}
+.route-endpoint-label-bg {
+  fill: rgba(255, 255, 255, 0.97);
+  stroke: rgba(26, 48, 69, 0.18);
+  stroke-width: 1;
+  filter: drop-shadow(0 2px 4px rgba(17, 37, 56, 0.15));
+}
+.route-endpoint-label {
+  fill: #243b51;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.location-error {
+  margin-bottom: 16px;
+}
+
+.location-option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 3px 0;
+  white-space: normal;
+}
+.location-option-name {
+  color: #253447;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.location-option-coordinates {
+  color: #8491a0;
+  font-size: 11px;
+  line-height: 1.3;
+}

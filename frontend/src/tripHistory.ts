@@ -1,6 +1,6 @@
 import Dexie, { type Table } from "dexie";
 import type { GeocodedLocation } from "./geocoding";
-import type { Route } from "./RouteResults";
+import type { Route } from "./routeTypes";
 
 export type SavedAnalysis = {
   id: string;

@@ -1,0 +1,172 @@
+.footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(1160px, calc(100% - 48px));
+  min-height: 44px;
+  margin: 0 auto;
+  color: #8a95a2;
+  font-size: 11px;
+}
+.footer-inner span:first-child {
+  color: #657282;
+  font-weight: 650;
+}
+@media (max-width: 800px) {
+  .header-inner,
+  .footer-inner {
+    width: calc(100% - 32px);
+  }
+  .header-nav {
+    margin-left: 28px;
+    gap: 16px;
+  }
+  .page-content {
+    width: calc(100% - 32px);
+    padding: 28px 0 32px;
+  }
+  .planner-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .planning-aside {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .header-inner {
+    height: 58px;
+  }
+  .header-nav,
+  .header-status {
+    display: none;
+  }
+  .page-heading h1.ant-typography {
+    font-size: 26px;
+  }
+  .page-heading {
+    margin-bottom: 20px;
+  }
+  .trip-card .ant-card-head {
+    padding: 0 16px;
+  }
+  .trip-card .ant-card-body {
+    padding: 18px 16px;
+  }
+  .location-fields,
+  .settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .swap-button.ant-btn {
+    top: 78px;
+    right: 8px;
+    left: auto;
+    transform: none;
+  }
+  .footer-inner {
+    justify-content: center;
+  }
+  .footer-inner span:last-child {
+    display: none;
+  }
+}
+
+/* Simplified trip-entry layout */
+.header-inner {
+  justify-content: flex-start;
+}
+.planner-layout {
+  display: block;
+  max-width: 780px;
+  margin: 0 auto;
+}
+.trip-card .ant-card-body {
+  padding: 26px;
+}
+.location-fields .ant-select,
+.location-fields .ant-select-selector {
+  width: 100%;
+}
+.location-fields .ant-select-selector {
+  min-height: 42px !important;
+  align-items: center;
+}
+.departure-fields {
+  margin-bottom: 2px;
+}
+.risk-note {
+  max-width: 780px;
+  margin: 16px auto 0;
+  border-radius: 6px;
+  font-size: 12px;
+}
+@media (max-width: 560px) {
+  .trip-card .ant-card-body {
+    padding: 18px 16px;
+  }
+  .location-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .swap-button.ant-btn {
+    top: 78px;
+    right: 8px;
+    left: auto;
+    transform: none;
+  }
+  .departure-fields,
+  .settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
+/* Native time control and clearer success feedback */
+.native-time-input {
+  cursor: pointer;
+}
+.native-time-input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+}
+.ant-picker,
+.ant-picker-input,
+.ant-picker-suffix,
+.ant-picker-clear,
+.ant-picker-cell,
+.ant-picker-header button {
+  cursor: pointer;
+}
+.trip-confirmation.ant-alert-success {
+  background: #eff8f1;
+  border-color: #c9e6d0;
+}
+.trip-confirmation.ant-alert-success .ant-alert-message {
+  color: #285d3a;
+}
+.trip-confirmation.ant-alert-success .ant-alert-description {
+  color: #477456;
+}
+.trip-confirmation.ant-alert-success .ant-alert-icon {
+  color: #438b5a;
+}
+
+/* Route results and interactive map */
+.results-workspace {
+  position: relative;
+  left: 50%;
+  width: min(1440px, calc(100vw - 48px));
+  transform: translateX(-50%);
+}
+.results-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.results-heading > .ant-btn {
+  justify-self: start;
+  margin-top: 2px;
+  margin-left: -12px;
+  color: #536477;
+}

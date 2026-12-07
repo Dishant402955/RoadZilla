@@ -1,0 +1,170 @@
+.card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #273647;
+  font-size: 15px;
+  font-weight: 650;
+}
+.card-title .anticon {
+  color: #426f9d;
+}
+.location-fields {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.location-fields .ant-form-item {
+  min-width: 0;
+}
+.swap-button.ant-btn {
+  position: absolute;
+  z-index: 1;
+  top: 32px;
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  transform: translateX(-50%);
+  border-color: #dce2e8;
+  border-radius: 50%;
+  background: #fff;
+  color: #657487;
+  box-shadow: 0 1px 3px rgb(20 32 45 / 8%);
+}
+.form-divider.ant-divider {
+  margin: 2px 0 20px;
+  border-color: #edf0f3;
+}
+.settings-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.full-width {
+  width: 100%;
+}
+.ant-form-item-label > label {
+  color: #344255 !important;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ant-form-item-extra {
+  margin-top: 5px;
+  color: #8993a0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.ant-input-affix-wrapper,
+.ant-input,
+.ant-picker,
+.ant-input-number,
+.ant-select-selector {
+  border-radius: 5px !important;
+}
+.ant-input-affix-wrapper .ant-input {
+  border-radius: 0 !important;
+}
+.trip-confirmation {
+  margin: 2px 0 18px;
+  border-radius: 6px;
+}
+.submit-button.ant-btn {
+  width: 100%;
+  height: 46px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+.button-arrow {
+  margin-left: 5px;
+  font-size: 17px;
+}
+.form-footnote {
+  display: block;
+  margin-top: 12px;
+  color: #8993a0;
+  text-align: center;
+  font-size: 11px;
+}
+.planning-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.aside-card .ant-card-body {
+  padding: 24px;
+}
+.aside-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  margin-bottom: 18px;
+  border-radius: 7px;
+  background: #edf3f9;
+  color: #315f8d;
+  font-size: 18px;
+}
+.aside-card h3.ant-typography {
+  margin: 0 0 10px;
+  color: #263547;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.3px;
+}
+.aside-card .ant-typography {
+  color: #6e7a89;
+  font-size: 12px;
+  line-height: 1.75;
+}
+.aside-card .ant-divider {
+  margin: 18px 0;
+  border-color: #edf0f3;
+}
+.aside-item {
+  display: flex;
+  gap: 12px;
+  margin: 16px 0;
+}
+.aside-number {
+  display: grid;
+  flex: 0 0 27px;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border: 1px solid #dce4eb;
+  border-radius: 5px;
+  color: #4a6e91;
+  font-size: 10px;
+  font-weight: 700;
+}
+.aside-item > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.aside-item .ant-typography-strong {
+  color: #344255;
+  font-size: 12px;
+}
+.aside-detail.ant-typography {
+  color: #7b8795;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.aside-note {
+  padding: 2px 4px;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.aside-note .ant-typography {
+  font-size: 11px;
+}
+.site-footer {
+  flex: 0 0 auto;
+  min-height: 44px;
+  border-top: 1px solid #e1e6eb;
+  background: #fff;
+}

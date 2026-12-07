@@ -1,3 +1,7 @@
+import { searchLocations, normalize } from "./geocodingSearch";
+
+const SUGGESTION_COUNT = 6;
+
 export type GeocodedLocation = {
   query: string;
   name: string;
@@ -7,75 +11,13 @@ export type GeocodedLocation = {
   admin1?: string;
 };
 
-type OpenMeteoResult = {
-  name: string;
-  latitude: number;
-  longitude: number;
-  country?: string;
-  admin1?: string;
-  admin2?: string;
-};
-
-type OpenMeteoResponse = {
-  results?: OpenMeteoResult[];
-};
-
-const GEOCODING_ENDPOINT = "https://geocoding-api.open-meteo.com/v1/search";
-const REQUEST_TIMEOUT_MS = 10_000;
-const SUGGESTION_COUNT = 6;
-
-function normalize(value: string): string {
-  return value
-    .toLocaleLowerCase()
-    .replace(/[.,]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-async function search(
-  query: string,
-  signal?: AbortSignal,
-): Promise<OpenMeteoResult[]> {
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  const requestSignal = signal
-    ? AbortSignal.any([signal, timeout])
-    : timeout;
-  let response: Response;
-  try {
-    response = await fetch(
-      `${GEOCODING_ENDPOINT}?name=${encodeURIComponent(query)}&count=10&language=en&format=json`,
-      { signal: requestSignal },
-    );
-  } catch (error) {
-    if (requestSignal.aborted && !signal?.aborted)
-      throw new Error("Location search timed out. Check your connection and try again.");
-    if (signal?.aborted) throw error;
-    throw new Error("Could not reach the location search service. Try again.");
-  }
-  if (!response.ok)
-    throw new Error(`Location search failed (HTTP ${response.status}). Try again.`);
-  let data: OpenMeteoResponse;
-  try {
-    data = (await response.json()) as OpenMeteoResponse;
-  } catch {
-    throw new Error("The location search returned an unreadable response.");
-  }
-  return (data.results ?? []).filter(
-    (result) =>
-      Number.isFinite(result.latitude) &&
-      Number.isFinite(result.longitude) &&
-      result.name,
-  );
-}
-
-
 export async function suggestLocations(
   input: string,
   signal?: AbortSignal,
 ): Promise<GeocodedLocation[]> {
   const query = input.trim();
   if (query.length < 2) return [];
-  const results = await search(query, signal);
+  const results = await searchLocations(query, signal);
   return results.slice(0, SUGGESTION_COUNT).map((result) => ({
     query,
     name: [result.name, result.admin1, result.country]
@@ -95,13 +37,13 @@ export async function geocodeLocation(
   const query = input.trim();
   if (!query) throw new Error("Enter a city or address to continue.");
 
-  let results = await search(query, signal);
+  let results = await searchLocations(query, signal);
   // Open-Meteo's `name` search can reject fully qualified locality strings
   // (for example, "Airoli, Navi Mumbai, India"). Retry the locality alone,
   // then use the remaining query terms to choose the matching region/country.
   if (!results.length && query.includes(",")) {
     const locality = query.split(",")[0].trim();
-    if (locality.length >= 2) results = await search(locality, signal);
+    if (locality.length >= 2) results = await searchLocations(locality, signal);
   }
   if (!results.length) {
     throw new Error(
