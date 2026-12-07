@@ -56,6 +56,23 @@ export type WeatherCheckpoint = {
   cargoRiskAdjustment?: number;
   weatherError: string | null;
   forecastTime?: string;
+  arrivalForecast?: {
+    weatherAvailable: boolean;
+    weatherSource?: string | null;
+    weatherDescription?: string;
+    windMph?: number | null;
+    windGustMph?: number | null;
+    rainInPerHour?: number | null;
+    snowInPerHour?: number | null;
+    temperatureF?: number | null;
+    precipitationProbability?: number | null;
+    weatherCode?: number | null;
+    weatherRisk?: WeatherCheckpoint["risk"];
+    risk?: WeatherCheckpoint["risk"];
+    cargoRiskAdjustment?: number;
+    weatherError?: string | null;
+    arrivalTime?: string;
+  };
   currentWeather?: {
     weatherAvailable: boolean;
     time?: string | null;

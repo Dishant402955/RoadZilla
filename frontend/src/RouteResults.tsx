@@ -103,9 +103,27 @@ function routesAtForecastHour(routes: Route[], hour: number, cargoLb: number): R
     ...route,
     checkpoints: route.checkpoints.map((checkpoint) => {
       const forecast = checkpoint.hourlyForecast?.[hour];
+      const arrivalForecast = checkpoint.arrivalForecast ?? {
+        weatherAvailable: checkpoint.weatherAvailable,
+        weatherSource: checkpoint.weatherSource,
+        weatherDescription: checkpoint.weatherDescription,
+        windMph: checkpoint.windMph,
+        windGustMph: checkpoint.windGustMph,
+        rainInPerHour: checkpoint.rainInPerHour,
+        snowInPerHour: checkpoint.snowInPerHour,
+        temperatureF: checkpoint.temperatureF,
+        precipitationProbability: checkpoint.precipitationProbability,
+        weatherCode: checkpoint.weatherCode,
+        weatherRisk: checkpoint.weatherRisk,
+        risk: checkpoint.risk,
+        cargoRiskAdjustment: checkpoint.cargoRiskAdjustment,
+        weatherError: checkpoint.weatherError,
+        arrivalTime: checkpoint.arrivalTime,
+      };
       if (!forecast?.weatherAvailable || !forecast.risk) {
         return {
           ...checkpoint,
+          arrivalForecast,
           forecastTime: forecast?.time,
           weatherAvailable: false,
           risk: null,
@@ -118,6 +136,7 @@ function routesAtForecastHour(routes: Route[], hour: number, cargoLb: number): R
       const risk = adjustedRisk(weatherRisk, wind, cargoLb);
       return {
         ...checkpoint,
+        arrivalForecast,
         forecastTime: forecast.time,
         weatherAvailable: true,
         weatherSource: "Open-Meteo hourly forecast",
@@ -212,23 +231,25 @@ function MapView({
       popup.dataset.pinned = "";
     };
     const showPopup = (cp: Checkpoint, point: { x: number; y: number }) => {
-      const riskLabel = cp.risk ? `${cp.risk} risk` : "Weather unavailable";
-      const arrivalLabel = new Date(cp.forecastTime ?? cp.arrivalTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
-      const cargoAdjustment = cp.cargoRiskAdjustment
-        ? `<span>Cargo adjustment <b>+${cp.cargoRiskAdjustment} risk level${cp.cargoRiskAdjustment === 1 ? "" : "s"}</b></span>`
+      const arrival = cp.arrivalForecast ?? cp;
+      const riskLabel = arrival.risk ? `${arrival.risk} arrival risk` : "Arrival weather unavailable";
+      const arrivalLabel = new Date(cp.arrivalTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+      const mapTimeLabel = cp.forecastTime ? new Date(cp.forecastTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "selected forecast hour";
+      const cargoAdjustment = arrival.cargoRiskAdjustment
+        ? `<span>Cargo adjustment <b>+${arrival.cargoRiskAdjustment} risk level${arrival.cargoRiskAdjustment === 1 ? "" : "s"}</b></span>`
         : "";
-      const weatherRiskLabel = cp.weatherRisk && cp.weatherRisk !== cp.risk
-        ? `<span>Weather-only risk <b>${cp.weatherRisk}</b></span>`
+      const weatherRiskLabel = arrival.weatherRisk && arrival.weatherRisk !== arrival.risk
+        ? `<span>Weather-only risk <b>${arrival.weatherRisk}</b></span>`
         : "";
-      const weatherDetails = cp.weatherAvailable
-        ? `<div class="checkpoint-popup-weather"><span>${cp.weatherDescription}</span>${weatherRiskLabel}${cargoAdjustment}<span>Temp <b>${cp.temperatureF == null ? "—" : Math.round(cp.temperatureF) + "°F"}</b></span><span>Wind/gust <b>${cp.windMph == null ? "—" : cp.windMph.toFixed(1)} / ${cp.windGustMph == null ? "—" : cp.windGustMph.toFixed(1)} mph</b></span><span>Rain <b>${cp.rainInPerHour == null ? "—" : cp.rainInPerHour.toFixed(2)} in/hr</b></span><span>Snow <b>${cp.snowInPerHour == null ? "—" : cp.snowInPerHour.toFixed(2)} in/hr</b></span><span>Precip. chance <b>${cp.precipitationProbability == null ? "—" : Math.round(cp.precipitationProbability) + "%"}</b></span></div>`
-        : `<div class="checkpoint-popup-note">${cp.weatherError ?? "Forecast unavailable for this arrival time."}</div>`;
+      const weatherDetails = arrival.weatherAvailable
+        ? `<div class="checkpoint-popup-weather"><span>${arrival.weatherDescription}</span>${weatherRiskLabel}${cargoAdjustment}<span>Temp <b>${arrival.temperatureF == null ? "—" : Math.round(arrival.temperatureF) + "°F"}</b></span><span>Wind/gust <b>${arrival.windMph == null ? "—" : arrival.windMph.toFixed(1)} / ${arrival.windGustMph == null ? "—" : arrival.windGustMph.toFixed(1)} mph</b></span><span>Rain <b>${arrival.rainInPerHour == null ? "—" : arrival.rainInPerHour.toFixed(2) + " in/hr"}</b></span><span>Snow <b>${arrival.snowInPerHour == null ? "—" : arrival.snowInPerHour.toFixed(2) + " in/hr"}</b></span><span>Precip. chance <b>${arrival.precipitationProbability == null ? "—" : Math.round(arrival.precipitationProbability) + "%"}</b></span></div>`
+        : `<div class="checkpoint-popup-note">${arrival.weatherError ?? "Forecast unavailable for this arrival time."}</div>`;
       const current = cp.currentWeather;
       const currentTime = current?.time ? new Date(current.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) : "Latest available";
       const currentDetails = current?.weatherAvailable
         ? `<section class="checkpoint-popup-current"><strong>Current weather</strong><small>${currentTime} UTC · ${current.weatherDescription ?? "Conditions"}</small><div class="checkpoint-popup-weather"><span>Temp <b>${current.temperatureF == null ? "—" : Math.round(current.temperatureF) + "°F"}</b></span><span>Wind/gust <b>${current.windMph == null ? "—" : current.windMph.toFixed(1)} / ${current.windGustMph == null ? "—" : current.windGustMph.toFixed(1)} mph</b></span><span>Rain <b>${current.rainInPerHour == null ? "—" : current.rainInPerHour.toFixed(2) + " in/hr"}</b></span><span>Snow <b>${current.snowInPerHour == null ? "—" : current.snowInPerHour.toFixed(2) + " in/hr"}</b></span></div></section>`
         : `<section class="checkpoint-popup-current"><strong>Current weather</strong><small>Current conditions unavailable</small></section>`;
-      popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${cp.risk ? colors[cp.risk] : "#888888"}"></span><strong>${riskLabel}</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-note">Arrival forecast ${arrivalLabel} · ${cp.weatherSource ?? "No weather source"}</div><div class="checkpoint-popup-columns"><section><strong>At estimated arrival</strong>${weatherDetails}</section>${currentDetails}</div>`;
+      popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${cp.risk ? colors[cp.risk] : "#888888"}"></span><strong>${riskLabel}</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-note">ETA forecast ${arrivalLabel} · ${arrival.weatherSource ?? "No weather source"}<br>Map timeline ${mapTimeLabel}</div><div class="checkpoint-popup-columns"><section><strong>At estimated arrival</strong>${weatherDetails}</section>${currentDetails}</div>`;
       popup.hidden = false;
       const left = Math.max(
         12,
