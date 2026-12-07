@@ -125,9 +125,20 @@ function routesAtForecastHour(routes: Route[], hour: number, cargoLb: number): R
           ...checkpoint,
           arrivalForecast,
           forecastTime: forecast?.time,
+          forecastOffsetHours: hour,
           weatherAvailable: false,
+          weatherSource: "Open-Meteo hourly forecast",
+          weatherDescription: "Forecast unavailable",
+          windMph: null,
+          windGustMph: null,
+          rainInPerHour: null,
+          snowInPerHour: null,
+          temperatureF: null,
+          precipitationProbability: null,
+          weatherCode: null,
           risk: null,
           weatherRisk: null,
+          cargoRiskAdjustment: 0,
           weatherError: "Forecast unavailable for this hour.",
         };
       }
@@ -138,6 +149,7 @@ function routesAtForecastHour(routes: Route[], hour: number, cargoLb: number): R
         ...checkpoint,
         arrivalForecast,
         forecastTime: forecast.time,
+        forecastOffsetHours: hour,
         weatherAvailable: true,
         weatherSource: "Open-Meteo hourly forecast",
         weatherDescription: forecast.weatherDescription ?? "Forecast",
@@ -241,25 +253,39 @@ function MapView({
       popup.hidden = true;
       popup.innerHTML = "";
       popup.dataset.pinned = "";
+      activePopupKey = null;
     };
-    const showPopup = (cp: Checkpoint, point: { x: number; y: number }) => {
+    let activePopupKey: { routeId: string; checkpointId: number; mile: number } | null = null;
+    const formatUsTime = (value: string, timezone?: string) => {
+      const zone = timezone || "America/New_York";
+      try {
+        return new Intl.DateTimeFormat("en-US", { timeZone: zone, dateStyle: "medium", timeStyle: "short", timeZoneName: "short" }).format(new Date(value));
+      } catch {
+        return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short", timeZoneName: "short" }).format(new Date(value));
+      }
+    };
+    const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+    const showPopup = (cp: Checkpoint, point: { x: number; y: number }, routeId?: string) => {
       cancelPopupHide();
-      const arrival = cp.arrivalForecast ?? cp;
-      const riskLabel = arrival.risk ? `${arrival.risk} arrival risk` : "Arrival weather unavailable";
-      const arrivalLabel = new Date(cp.arrivalTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
-      const mapTimeLabel = cp.forecastTime ? new Date(cp.forecastTime).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "selected forecast hour";
-      const cargoAdjustment = arrival.cargoRiskAdjustment
-        ? `<span>Cargo adjustment <b>+${arrival.cargoRiskAdjustment} risk level${arrival.cargoRiskAdjustment === 1 ? "" : "s"}</b></span>`
+      if (routeId) activePopupKey = { routeId, checkpointId: cp.id, mile: cp.mile };
+      const isEtaHour = (cp.forecastOffsetHours ?? 0) === 0;
+      const weather = isEtaHour ? (cp.arrivalForecast ?? cp) : cp;
+      const riskLabel = weather.risk ? `${weather.risk} ${isEtaHour ? "arrival" : "selected-hour"} risk` : `${isEtaHour ? "Arrival" : "Selected-hour"} weather unavailable`;
+      const arrivalLabel = formatUsTime(cp.arrivalTime, cp.timezone);
+      const selectedTime = cp.forecastTime ? formatUsTime(cp.forecastTime, cp.timezone) : "selected forecast hour unavailable";
+      const timeLabel = isEtaHour ? `ETA · ${arrivalLabel}` : `+${cp.forecastOffsetHours}h · ${selectedTime}`;
+      const cargoAdjustment = weather.cargoRiskAdjustment
+        ? `<span>Cargo adjustment <b>+${weather.cargoRiskAdjustment} risk level${weather.cargoRiskAdjustment === 1 ? "" : "s"}</b></span>`
         : "";
-      const weatherRiskLabel = arrival.weatherRisk && arrival.weatherRisk !== arrival.risk
-        ? `<span>Weather-only risk <b>${arrival.weatherRisk}</b></span>`
+      const weatherRiskLabel = weather.weatherRisk && weather.weatherRisk !== weather.risk
+        ? `<span>Weather-only risk <b>${escapeHtml(weather.weatherRisk)}</b></span>`
         : "";
-      const weatherDetails = arrival.weatherAvailable
-        ? `<div class="checkpoint-popup-weather"><span>${arrival.weatherDescription}</span>${weatherRiskLabel}${cargoAdjustment}<span>Temp <b>${arrival.temperatureF == null ? "—" : Math.round(arrival.temperatureF) + "°F"}</b></span><span>Wind/gust <b>${arrival.windMph == null ? "—" : arrival.windMph.toFixed(1)} / ${arrival.windGustMph == null ? "—" : arrival.windGustMph.toFixed(1)} mph</b></span><span>Rain <b>${arrival.rainInPerHour == null ? "—" : arrival.rainInPerHour.toFixed(2) + " in/hr"}</b></span><span>Snow <b>${arrival.snowInPerHour == null ? "—" : arrival.snowInPerHour.toFixed(2) + " in/hr"}</b></span><span>Precip. chance <b>${arrival.precipitationProbability == null ? "—" : Math.round(arrival.precipitationProbability) + "%"}</b></span></div>`
-        : `<div class="checkpoint-popup-note">${arrival.weatherError ?? "Forecast unavailable for this arrival time."}</div>`;
+      const weatherDetails = weather.weatherAvailable
+        ? `<div class="checkpoint-popup-weather"><span>${escapeHtml(weather.weatherDescription)}</span>${weatherRiskLabel}${cargoAdjustment}<span>Temp <b>${weather.temperatureF == null ? "—" : Math.round(weather.temperatureF) + "°F"}</b></span><span>Wind/gust <b>${weather.windMph == null ? "—" : weather.windMph.toFixed(1)} / ${weather.windGustMph == null ? "—" : weather.windGustMph.toFixed(1)} mph</b></span><span>Rain <b>${weather.rainInPerHour == null ? "—" : weather.rainInPerHour.toFixed(2) + " in/hr"}</b></span><span>Snow <b>${weather.snowInPerHour == null ? "—" : weather.snowInPerHour.toFixed(2) + " in/hr"}</b></span><span>Precip. chance <b>${weather.precipitationProbability == null ? "—" : Math.round(weather.precipitationProbability) + "%"}</b></span></div>`
+        : `<div class="checkpoint-popup-note">${escapeHtml(weather.weatherError ?? "Forecast unavailable for the selected hour.")}</div>`;
       const rawLocationName = cp.locationName ?? `Near ${cp.coordinate[1].toFixed(3)}, ${cp.coordinate[0].toFixed(3)}`;
-      const locationName = rawLocationName.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-      popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${cp.risk ? colors[cp.risk] : "#888888"}"></span><strong>${riskLabel}</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-location">${locationName}</div><div class="checkpoint-popup-note">ETA forecast ${arrivalLabel} · ${arrival.weatherSource ?? "No weather source"}<br>Map timeline ${mapTimeLabel}</div><section class="checkpoint-popup-arrival"><strong>Weather at estimated arrival</strong>${weatherDetails}</section>`;
+      const locationName = escapeHtml(rawLocationName);
+      popup.innerHTML = `<div class="checkpoint-popup-top"><span class="checkpoint-popup-risk" style="background:${weather.risk ? colors[weather.risk] : "#888888"}"></span><strong>${escapeHtml(riskLabel)}</strong><span class="checkpoint-popup-mile">Mile ${cp.mile}</span><button type="button" aria-label="Close checkpoint details">×</button></div><div class="checkpoint-popup-location">${locationName}</div><div class="checkpoint-popup-note">${escapeHtml(timeLabel)}<br>${escapeHtml(weather.weatherSource ?? "No weather source")}</div><section class="checkpoint-popup-arrival"><strong>${isEtaHour ? "Weather at estimated arrival" : `Weather at +${cp.forecastOffsetHours}h`}</strong>${weatherDetails}</section>`;
       popup.hidden = false;
       const mapWidth = map.getContainer().clientWidth;
       const mapHeight = map.getContainer().clientHeight;
@@ -303,7 +329,7 @@ function MapView({
       }
       popup.style.left = `${left}px`;
       popup.style.top = `${top}px`;
-      popup.querySelector("button")?.addEventListener("click", hidePopup);
+      popup.querySelector("button")?.addEventListener("click", () => { activePopupKey = null; hidePopup(); });
     };
     popup.addEventListener("mouseenter", cancelPopupHide);
     popup.addEventListener("mouseleave", () => {
@@ -554,12 +580,12 @@ function MapView({
             const checkpoint = resolveCheckpoint();
             if (!checkpoint) return;
             popup.dataset.pinned = "true";
-            showPopup(checkpoint, point);
+            showPopup(checkpoint, point, route.id);
           });
           circle.addEventListener("mouseenter", () => {
             const checkpoint = resolveCheckpoint();
             if (checkpoint && popup.dataset.pinned !== "true")
-              showPopup(checkpoint, point);
+              showPopup(checkpoint, point, route.id);
           });
           circle.addEventListener("mouseleave", () => {
             if (popup.dataset.pinned !== "true") schedulePopupHide();
@@ -637,6 +663,11 @@ function MapView({
           "finish",
         );
       }
+      if (!popup.hidden && activePopupKey) {
+        const currentRoute = currentRoutes.find((item) => item.id === activePopupKey?.routeId);
+        const currentCheckpoint = currentRoute?.checkpoints.find((item) => item.id === activePopupKey?.checkpointId && item.mile === activePopupKey?.mile);
+        if (currentRoute && currentCheckpoint) showPopup(currentCheckpoint, map.project(currentCheckpoint.coordinate), currentRoute.id);
+      }
     };
 
     const fitSelectedRoute = () => {
@@ -711,6 +742,7 @@ export default function RouteResults({
   const [retryKey, setRetryKey] = useState(0);
   const [recommendedRouteId, setRecommendedRouteId] = useState<string | null>(null);
   const [forecastHour, setForecastHour] = useState(() => savedAnalysis?.forecastHour ?? 0);
+  const [originTimezone, setOriginTimezone] = useState("America/New_York");
   const [forecastStartTime, setForecastStartTime] = useState(() => {
     const start = new Date();
     start.setMinutes(0, 0, 0);
@@ -725,6 +757,7 @@ export default function RouteResults({
     routeRequest
       .then((response) => {
         const normalized = normalizeRoutes(response.routes);
+        if (response.weather?.originTimezone) setOriginTimezone(response.weather.originTimezone);
         if (response.weather?.forecastStartTime) {
           const parsedForecastStart = new Date(response.weather.forecastStartTime).getTime();
           if (Number.isFinite(parsedForecastStart)) setForecastStartTime(parsedForecastStart);
@@ -805,6 +838,7 @@ export default function RouteResults({
   if (!active) return null;
   const forecastRoutes = routesAtForecastHour(routes, forecastHour, trip.loadWeight);
   const forecastDate = new Date(forecastStartTime + forecastHour * 60 * 60 * 1000);
+  const forecastDateLabel = new Intl.DateTimeFormat("en-US", { timeZone: originTimezone, dateStyle: "medium", timeStyle: "short", timeZoneName: "short" }).format(forecastDate);
 
   return (
     <>
@@ -944,7 +978,7 @@ export default function RouteResults({
           <div className="forecast-timeline" aria-label="Weather forecast timeline">
             <div className="forecast-timeline-heading">
               <Text strong>Weather forecast</Text>
-              <Text type="secondary">{forecastHour === 0 ? "0h · Current baseline" : `+${forecastHour}h`} · {forecastDate.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</Text>
+              <Text type="secondary">{forecastHour === 0 ? "0h · Current baseline" : `+${forecastHour}h`} · {forecastDateLabel}</Text>
             </div>
             <Slider
               min={0}

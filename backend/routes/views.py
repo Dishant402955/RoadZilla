@@ -4,7 +4,7 @@ from math import isfinite
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .weather import enrich_route_weather
+from .weather import enrich_route_weather, departure_from_local
 from .route_analysis import rank_routes
 from .geoapify_routing import (
     RoutingConfigurationError,
@@ -55,15 +55,25 @@ def route_request(request):
         return Response({"error": "Cargo weight must be between 0 and 200,000 lb."}, status=400)
     if checkpoint_miles not in (10, 25, 50):
         return Response({"error": "Checkpoint interval must be 10, 25, or 50 miles."}, status=400)
+    departure_local = data.get("departureLocal")
     departure = data.get("departureTime")
-    if not isinstance(departure, str):
-        return Response({"error": "Departure time is required as an ISO-8601 timestamp."}, status=400)
-    try:
-        parsed = datetime.fromisoformat(departure.replace("Z", "+00:00"))
-    except ValueError:
-        return Response({"error": "Departure time must be a valid ISO-8601 timestamp."}, status=400)
-    if parsed.tzinfo is None:
-        return Response({"error": "Departure time must include a timezone offset."}, status=400)
+    origin_coordinates = {"latitude": float(data["origin"]["latitude"]), "longitude": float(data["origin"]["longitude"])}
+    if isinstance(departure_local, str):
+        try:
+            parsed, origin_timezone = departure_from_local(departure_local, origin_coordinates)
+            departure = parsed.isoformat().replace("+00:00", "Z")
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
+    elif isinstance(departure, str):
+        try:
+            parsed = datetime.fromisoformat(departure.replace("Z", "+00:00"))
+        except ValueError:
+            return Response({"error": "Departure time must be a valid ISO-8601 timestamp."}, status=400)
+        if parsed.tzinfo is None:
+            return Response({"error": "Departure time must include a timezone offset."}, status=400)
+        origin_timezone = None
+    else:
+        return Response({"error": "Departure local time and origin coordinates are required."}, status=400)
 
     normalized = {
         "origin": {"latitude": float(data["origin"]["latitude"]), "longitude": float(data["origin"]["longitude"])},
@@ -84,7 +94,7 @@ def route_request(request):
         return Response({"error": str(exc)}, status=429)
     except RoutingProviderError as exc:
         return Response({"error": str(exc)}, status=502)
-    weather = enrich_route_weather(result.get("routes", []), departure, checkpoint_miles)
+    weather = enrich_route_weather(result.get("routes", []), departure, checkpoint_miles, origin_coordinates)
     result["weather"] = weather
     result["routeAnalysis"] = rank_routes(result.get("routes", []), cargo_weight)
     if weather.get("status") != "available":
@@ -119,15 +129,37 @@ def weather_refresh(request):
             raise ValueError
     except (TypeError, ValueError):
         return Response({"error": "Cargo weight or checkpoint interval is invalid."}, status=400)
+    origin = data.get("origin")
+    if (not _valid_coordinate(origin, "latitude", -90, 90) or not _valid_coordinate(origin, "longitude", -180, 180)) and isinstance(data.get("departureTime"), str):
+        # Compatibility for existing saved records with an absolute timestamp:
+        # use the first saved route coordinate as the timezone reference.
+        first_route = routes[0] if routes and isinstance(routes[0], dict) else {}
+        first_coordinate = (first_route.get("coordinates") or [[None, None]])[0]
+        if isinstance(first_coordinate, (list, tuple)) and len(first_coordinate) >= 2:
+            try:
+                origin = {"longitude": float(first_coordinate[0]), "latitude": float(first_coordinate[1])}
+            except (TypeError, ValueError):
+                origin = None
+    if not _valid_coordinate(origin, "latitude", -90, 90) or not _valid_coordinate(origin, "longitude", -180, 180):
+        return Response({"error": "Origin coordinates are required to resolve US local departure time."}, status=400)
+    origin_coordinates = {"latitude": float(origin["latitude"]), "longitude": float(origin["longitude"])}
+    departure_local = data.get("departureLocal")
     departure = data.get("departureTime")
-    if not isinstance(departure, str):
-        return Response({"error": "Departure time is required as an ISO-8601 timestamp."}, status=400)
-    try:
-        parsed = datetime.fromisoformat(departure.replace("Z", "+00:00"))
-    except ValueError:
-        return Response({"error": "Departure time must be a valid ISO-8601 timestamp."}, status=400)
-    if parsed.tzinfo is None:
-        return Response({"error": "Departure time must include a timezone offset."}, status=400)
+    if isinstance(departure_local, str):
+        try:
+            parsed, origin_timezone = departure_from_local(departure_local, origin_coordinates)
+            departure = parsed.isoformat().replace("+00:00", "Z")
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
+    elif isinstance(departure, str):
+        try:
+            parsed = datetime.fromisoformat(departure.replace("Z", "+00:00"))
+        except ValueError:
+            return Response({"error": "Departure time must be a valid ISO-8601 timestamp."}, status=400)
+        if parsed.tzinfo is None:
+            return Response({"error": "Departure time must include a timezone offset."}, status=400)
+    else:
+        return Response({"error": "Departure local time is required."}, status=400)
 
     normalized_routes = []
     for index, route in enumerate(routes, start=1):
@@ -164,6 +196,6 @@ def weather_refresh(request):
             "notices": route.get("notices") if isinstance(route.get("notices"), list) else [],
         })
 
-    weather = enrich_route_weather(normalized_routes, departure, interval_miles)
+    weather = enrich_route_weather(normalized_routes, departure, interval_miles, origin_coordinates)
     route_analysis = rank_routes(normalized_routes, cargo_weight)
     return Response({"routes": normalized_routes, "weather": weather, "routeAnalysis": route_analysis})

@@ -39,6 +39,8 @@ export type RoutedPath = {
 export type WeatherCheckpoint = {
   id: number;
   locationName?: string | null;
+  timezone?: string;
+  forecastOffsetHours?: number;
   mile: number;
   coordinate: [number, number];
   arrivalTime: string;
@@ -103,6 +105,7 @@ export type RouteResponse = {
   routeAnalysis?: RouteAnalysis;
   weather?: {
     forecastStartTime?: string;
+    originTimezone?: string;
     status?: string;
   };
   warnings: string[];
@@ -115,12 +118,7 @@ export async function fetchTruckRoutes(
   trip: TripValues,
   signal?: AbortSignal,
 ): Promise<RouteResponse> {
-  const departure = new Date(
-    `${trip.departureDate.format("YYYY-MM-DD")}T${trip.departureTime}:00`,
-  );
-  if (Number.isNaN(departure.getTime())) {
-    throw new Error("Departure date or time is invalid.");
-  }
+  const departureLocal = `${trip.departureDate.format("YYYY-MM-DD")}T${trip.departureTime}:00`;
 
   let response: Response;
   try {
@@ -137,7 +135,7 @@ export async function fetchTruckRoutes(
           latitude: trip.destinationLocation.latitude,
           longitude: trip.destinationLocation.longitude,
         },
-        departureTime: departure.toISOString(),
+        departureLocal,
         cargoWeightLb: trip.loadWeight,
         checkpointMiles: trip.checkpointMiles,
       }),
@@ -187,10 +185,7 @@ export async function refreshSavedRouteWeather(
   }>,
   signal?: AbortSignal,
 ): Promise<RouteResponse> {
-  const departure = new Date(
-    `${trip.departureDate.format("YYYY-MM-DD")}T${trip.departureTime}:00`,
-  );
-  if (Number.isNaN(departure.getTime())) throw new Error("Departure date or time is invalid.");
+  const departureLocal = `${trip.departureDate.format("YYYY-MM-DD")}T${trip.departureTime}:00`;
 
   let response: Response;
   try {
@@ -199,7 +194,8 @@ export async function refreshSavedRouteWeather(
       headers: { "Content-Type": "application/json" },
       signal,
       body: JSON.stringify({
-        departureTime: departure.toISOString(),
+        departureLocal,
+        origin: { latitude: trip.originLocation.latitude, longitude: trip.originLocation.longitude },
         cargoWeightLb: trip.loadWeight,
         checkpointMiles: trip.checkpointMiles,
         routes: savedRoutes.map((route) => ({

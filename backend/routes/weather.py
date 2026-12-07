@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from math import atan2, cos, radians, sin, sqrt
 from typing import Any
 
@@ -15,7 +17,57 @@ HISTORICAL_FORECAST_URL = "https://historical-forecast-api.open-meteo.com/v1/for
 WEATHER_TIMEOUT = (3, 12)
 MAX_LOCATIONS_PER_REQUEST = 25
 WEATHER_CACHE_TTL_SECONDS = 30 * 60
-WEATHER_CACHE_VERSION = "v1"
+WEATHER_CACHE_VERSION = "v2"
+
+
+@lru_cache(maxsize=1)
+def _timezone_finder():
+    from timezonefinder import TimezoneFinder
+    return TimezoneFinder()
+
+
+def timezone_for_coordinate(coordinate: list[float]) -> str:
+    """Return the IANA timezone at [longitude, latitude]."""
+    lon, lat = float(coordinate[0]), float(coordinate[1])
+    zone = _timezone_finder().timezone_at(lng=lon, lat=lat)
+    if not zone:
+        raise ValueError("Could not determine the local timezone for the origin.")
+    return zone
+
+
+def departure_from_local(departure_local: str, origin: dict[str, Any]) -> tuple[datetime, str]:
+    """Interpret submitted wall time at the origin, not in the browser timezone."""
+    try:
+        wall = datetime.fromisoformat(departure_local)
+        if wall.tzinfo is not None:
+            raise ValueError("Departure local time must not contain a timezone offset.")
+        zone_name = timezone_for_coordinate([origin["longitude"], origin["latitude"]])
+        zone = ZoneInfo(zone_name)
+        aware = wall.replace(tzinfo=zone, fold=0)
+        # Round-trip catches nonexistent local times during spring DST; compare
+        # fold offsets too so ambiguous fall-back times are not guessed silently.
+        if aware.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) != wall:
+            raise ValueError("The selected departure time does not exist in the origin timezone due to daylight-saving time.")
+        alternate = wall.replace(tzinfo=zone, fold=1)
+        if alternate.utcoffset() != aware.utcoffset():
+            raise ValueError("The selected departure time is ambiguous due to daylight-saving time. Choose a time outside the repeated hour.")
+        return aware.astimezone(timezone.utc), zone_name
+    except (TypeError, ValueError, ZoneInfoNotFoundError, KeyError) as exc:
+        raise ValueError(str(exc) or "Invalid departure local time or origin timezone.") from exc
+
+
+def _parse_provider_local_time(value: Any, zone_name: str) -> datetime | None:
+    try:
+        # Open-Meteo's unixtime format is an unambiguous UTC instant, including
+        # repeated/nonexistent local wall-clock hours at DST boundaries.
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return datetime.fromtimestamp(value, timezone.utc)
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=ZoneInfo(zone_name))
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError, ZoneInfoNotFoundError):
+        return None
 
 
 def _segment_miles(a: list[float], b: list[float]) -> float:
@@ -102,10 +154,15 @@ def _make_checkpoint_shells(routes: list[dict[str, Any]], departure: datetime, i
         for index, mile in enumerate(targets, start=1):
             coordinate = _coordinate_at(coords, cumulative, mile * geometry_distance / distance)
             arrival = departure + timedelta(seconds=duration_seconds * mile / distance)
+            try:
+                checkpoint_timezone = timezone_for_coordinate(coordinate)
+            except (ValueError, TypeError):
+                checkpoint_timezone = "America/New_York"
             cp = {
                 "id": index,
                 "mile": int(round(mile)),
                 "coordinate": coordinate,
+                "timezone": checkpoint_timezone,
                 "arrivalTime": arrival.isoformat().replace("+00:00", "Z"),
                 "weatherAvailable": False,
                 "weatherSource": None,
@@ -146,20 +203,16 @@ def _parse_api_locations(payload: Any, expected: int) -> list[dict[str, Any]]:
     raise ValueError("Unexpected Open-Meteo multi-location response")
 
 
-def _nearest_hour_index(times: list[str], arrival: datetime) -> int | None:
+def _nearest_hour_index(times: list[str], target: datetime, zone_name: str = "UTC") -> int | None:
     best_index = None
     best_delta = None
     for index, value in enumerate(times):
-        try:
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
-            delta = abs((parsed.astimezone(timezone.utc) - arrival).total_seconds())
-        except (TypeError, ValueError):
+        parsed = _parse_provider_local_time(value, zone_name)
+        if parsed is None:
             continue
+        delta = abs((parsed - target.astimezone(timezone.utc)).total_seconds())
         if best_delta is None or delta < best_delta:
             best_delta, best_index = delta, index
-    # Don't assign a forecast more than 90 minutes away from the estimated arrival.
     return best_index if best_delta is not None and best_delta <= 90 * 60 else None
 
 
@@ -229,7 +282,7 @@ def _add_checkpoint_location_names(entries: list[dict[str, Any]]) -> None:
                     entry["checkpoint"]["locationName"] = name
 
 
-def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, interval_miles: int) -> dict[str, Any]:
+def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, interval_miles: int, origin: dict[str, Any] | None = None) -> dict[str, Any]:
     """Add real checkpoint locations/arrival estimates and Open-Meteo values.
 
     Weather-provider failures are non-fatal: route geometry remains usable and
@@ -245,6 +298,12 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
             route["checkpoints"] = []
         return {"provider": "Open-Meteo", "status": "unavailable", "message": "Invalid departure time."}
 
+    origin_timezone = "America/New_York"
+    if origin:
+        try:
+            origin_timezone = timezone_for_coordinate([origin["longitude"], origin["latitude"]])
+        except (ValueError, KeyError, TypeError):
+            pass
     entries = _make_checkpoint_shells(routes, departure, interval_miles)
     now = datetime.now(timezone.utc)
     grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
@@ -266,14 +325,18 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
             "temperature_unit": "fahrenheit",
             "wind_speed_unit": "mph",
             "precipitation_unit": "inch",
-            "timezone": "UTC",
+            "timezone": "auto",
+            "timeformat": "unixtime",
         }
         if url == FORECAST_URL:
             params["forecast_days"] = 16
             cache_window = "rolling-forecast"
         else:
-            params["start_hour"] = f"{day}T00:00"
-            params["end_hour"] = f"{(date.fromisoformat(day) + timedelta(days=1)).isoformat()}T00:00"
+            # UTC grouping can straddle the checkpoint's local date; fetch a
+            # three-day local window so US timezone offsets cannot clip arrival.
+            local_day = date.fromisoformat(day)
+            params["start_hour"] = f"{(local_day - timedelta(days=1)).isoformat()}T00:00"
+            params["end_hour"] = f"{(local_day + timedelta(days=2)).isoformat()}T00:00"
             cache_window = day
 
         # Cache coordinates independently so overlapping routes reuse weather
@@ -348,7 +411,14 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
                 cp["weatherError"] = "Hourly forecast data is unavailable for this checkpoint."
                 provider_failed = True
                 continue
-            index = _nearest_hour_index(times, entry["arrival"])
+            zone_name = location.get("timezone") or origin_timezone
+            cp["timezone"] = zone_name
+            try:
+                ZoneInfo(zone_name)
+            except ZoneInfoNotFoundError:
+                zone_name = origin_timezone
+                cp["timezone"] = zone_name
+            index = _nearest_hour_index(times, entry["arrival"], zone_name)
             if index is None:
                 cp["weatherError"] = "No hourly forecast close to the estimated arrival time."
                 continue
@@ -359,7 +429,7 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
             hourly_forecast = []
             for offset in range(49):
                 target = forecast_start + timedelta(hours=offset)
-                forecast_index = _nearest_hour_index(times, target)
+                forecast_index = _nearest_hour_index(times, target, zone_name)
                 if forecast_index is None:
                     hourly_forecast.append({"offsetHours": offset, "time": target.isoformat().replace("+00:00", "Z"), "weatherAvailable": False, "risk": None})
                     continue
@@ -417,6 +487,7 @@ def enrich_route_weather(routes: list[dict[str, Any]], departure_time: str, inte
     return {
         "provider": "Open-Meteo",
         "forecastStartTime": forecast_start.isoformat().replace("+00:00", "Z"),
+        "originTimezone": origin_timezone,
         "status": "available" if available == len(entries) and entries else "partial" if available else "unavailable",
         "availableCheckpoints": available,
         "totalCheckpoints": len(entries),
