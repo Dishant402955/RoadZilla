@@ -20,7 +20,7 @@ export function MapPanel({ active, forecastRoutes, trip, selected, recommendedRo
       <RouteMap routes={forecastRoutes} selected={selected} origin={trip.origin} destination={trip.destination} originLocation={trip.originLocation} destinationLocation={trip.destinationLocation} />
       <div className="map-summary">
         <div><Text type="secondary">Selected route</Text><Text strong>{Math.round(active.distance).toLocaleString()} mi · {duration(active.hours)}</Text></div>
-        <div><Text type="secondary">Checkpoints</Text><Text strong>{active.checkpoints.length}</Text></div>
+        <div><Text type="secondary">Checkpoints</Text><Text strong>{active.checkpoints.length || (weatherLoading ? "Loading…" : "Unavailable")}</Text></div>
         <div><Text type="secondary">High+ / Severe+ miles</Text><Text strong>{active.riskSummary ? `${active.riskSummary.highOrWorseRiskMiles} / ${active.riskSummary.severeRiskMiles} mi` : "Unavailable"}</Text></div>
         <div><Text type="secondary">No Travel miles</Text><Text strong>{active.riskSummary ? `${active.riskSummary.noTravelMiles} mi` : "Unavailable"}</Text></div>
       </div>

@@ -1,4 +1,5 @@
 import os
+import time
 from unittest.mock import patch
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -120,3 +121,46 @@ class RoutingEndpointTests(TestCase):
                 response = self.client.post("/api/routes/", self.body, format="json")
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json()["routes"][0]["id"], "route1")
+
+        def test_progressive_route_stream_emits_routes_and_weather_events(self):
+            routes = [
+                {"id": f"route{i}", "name": f"Route {i}", "description": "stream test",
+                 "distanceMiles": 100, "durationSeconds": 7200,
+                 "coordinates": [[-122.0, 37.0], [-121.0, 38.0]], "notices": []}
+                for i in range(1, 4)
+            ]
+
+            def calculate(_normalized, on_route=None):
+                for index, route in enumerate(routes):
+                    on_route(dict(route))
+                    if index == 0:
+                        time.sleep(0.08)
+                return {"provider": "Geoapify", "routes": routes, "warnings": []}
+
+            def enrich(route_list, *_args):
+                # Route 1 weather is deliberately slow. It must not prevent
+                # route 2/3 geometry or their weather from streaming.
+                if route_list[0]["id"] == "route1":
+                    time.sleep(0.15)
+                route_list[0]["checkpoints"] = [{"id": 1, "mile": 10, "weatherAvailable": True}]
+                return {"provider": "Open-Meteo", "status": "available", "originTimezone": "America/Los_Angeles"}
+
+            with patch("routes.views.calculate_truck_routes", side_effect=calculate), patch(
+                "routes.views.enrich_route_weather", side_effect=enrich
+            ), patch("routes.views.rank_routes", return_value={"recommendedRouteId": "route1"}):
+                response = self.client.post("/api/routes/stream/", self.body, format="json")
+                self.assertEqual(response.status_code, 200)
+                chunks = b"".join(response.streaming_content).decode("utf-8")
+
+            self.assertIn('"type":"route"', chunks)
+            self.assertIn('"type":"weather"', chunks)
+            self.assertIn('"type":"complete"', chunks)
+            self.assertEqual(chunks.count('"type":"route"'), 3)
+            self.assertEqual(chunks.count('"type":"weather"'), 3)
+            first_weather = chunks.find('"type":"weather","route":{"id":"route1"')
+            second_route = chunks.find('"type":"route","route":{"id":"route2"')
+            third_route = chunks.find('"type":"route","route":{"id":"route3"')
+            self.assertGreaterEqual(first_weather, 0)
+            self.assertGreater(second_route, 0)
+            self.assertGreater(third_route, second_route)
+            self.assertGreater(first_weather, third_route, "slow route 1 weather must not block route 2/3 discovery")

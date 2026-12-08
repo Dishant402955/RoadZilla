@@ -17,6 +17,19 @@ import { createCheckpointPopup } from "./checkpointPopup";
 // can derive an empty worker URL from the bundled module and fail at runtime.
 setWorkerUrl(maplibreWorkerUrl);
 
+// At the ETA forecast (offset 0), the popup displays arrivalForecast rather
+// than the generic checkpoint forecast. Keep map colors on that same value.
+function checkpointRiskForDisplay(checkpoint: Checkpoint): Checkpoint {
+  if ((checkpoint.forecastOffsetHours ?? 0) !== 0 || !checkpoint.arrivalForecast) {
+    return checkpoint;
+  }
+  return {
+    ...checkpoint,
+    risk: checkpoint.arrivalForecast.risk ?? null,
+    weatherAvailable: checkpoint.arrivalForecast.weatherAvailable,
+  };
+}
+
 function RouteMap({
   routes,
   selected,
@@ -191,7 +204,9 @@ function RouteMap({
         (a, b) => Number(a.id === currentSelected) - Number(b.id === currentSelected),
       );
       heatRoutes.forEach((route) => {
-        const routeCheckpoints = [...route.checkpoints].sort((a, b) => a.mile - b.mile);
+        const routeCheckpoints = route.checkpoints
+          .map(checkpointRiskForDisplay)
+          .sort((a, b) => a.mile - b.mile);
         if (route.coordinates.length < 2 || routeCheckpoints.length === 0) return;
         // Checkpoint mile positions are projected proportionally onto the actual
         // road geometry, then each interval is drawn using the road vertices.
@@ -265,7 +280,8 @@ function RouteMap({
           circle.setAttribute("cx", String(point.x));
           circle.setAttribute("cy", String(point.y));
           circle.setAttribute("r", active ? "8" : "5.5");
-          const checkpointRiskColor = cp.risk ? colors[cp.risk] : "#888888";
+          const displayedCheckpoint = checkpointRiskForDisplay(cp);
+          const checkpointRiskColor = displayedCheckpoint.risk ? colors[displayedCheckpoint.risk] : "#888888";
           circle.setAttribute("fill", active ? (routeColors[route.id] ?? "#245c9b") : checkpointRiskColor);
           circle.setAttribute("stroke", active ? "#ffffff" : "#e5e7eb");
           circle.setAttribute("stroke-width", active ? "3" : "1.5");

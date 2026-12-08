@@ -178,3 +178,67 @@ export async function refreshSavedRouteWeather(
   }
   return payload as RouteResponse;
 }
+
+export async function fetchTruckRoutesProgressively(
+  trip: TripValues,
+  onRoute: (route: RouteResponse["routes"][number]) => void,
+  onWeather: (route: RouteResponse["routes"][number], weather: NonNullable<RouteResponse["weather"]>) => void,
+  signal?: AbortSignal,
+): Promise<RouteResponse> {
+  const departureLocal = `${trip.departureDate.format("YYYY-MM-DD")}T${trip.departureTime}:00`;
+  const response = await fetch(`${API_BASE}/api/routes/stream/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal,
+    body: JSON.stringify({
+      origin: { latitude: trip.originLocation.latitude, longitude: trip.originLocation.longitude },
+      destination: { latitude: trip.destinationLocation.latitude, longitude: trip.destinationLocation.longitude },
+      departureLocal,
+      cargoWeightLb: trip.loadWeight,
+      checkpointMiles: trip.checkpointMiles,
+    }),
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { error?: string } | null;
+    throw new Error(payload?.error ?? `Route request failed (HTTP ${response.status}).`);
+  }
+  if (!response.body) throw new Error("The server did not provide a progressive route stream.");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let result: RouteResponse | null = null;
+  const handleEvent = (raw: string) => {
+    const line = raw.split("\n").find((part) => part.startsWith("data:"));
+    if (!line) return;
+    const event = JSON.parse(line.slice(5).trim()) as {
+      type: "route" | "weather" | "complete" | "error";
+      route?: RouteResponse["routes"][number];
+      weather?: NonNullable<RouteResponse["weather"]>;
+      result?: RouteResponse;
+      error?: string;
+    };
+    if (event.type === "route" && event.route) onRoute(event.route);
+    else if (event.type === "weather" && event.route && event.weather) onWeather(event.route, event.weather);
+    else if (event.type === "complete" && event.result) result = event.result;
+    else if (event.type === "error") throw new Error(event.error ?? "Progressive route calculation failed.");
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        handleEvent(buffer.slice(0, boundary));
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf("\n\n");
+      }
+      if (done) break;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (!result) throw new Error("The route stream ended before all three routes were completed.");
+  return result;
+}

@@ -46,7 +46,7 @@ function App() {
             </section>
           ) : submittedTrip ? (
             <Suspense fallback={<Alert type="info" title="Loading route map…" />}>
-              <RouteResults trip={submittedTrip} onBack={() => { setSubmittedTrip(null); if (savedAnalysis) setShowHistory(true); setSavedAnalysis(null); }} savedAnalysis={savedAnalysis} analysisId={activeAnalysisId} onAutoSave={history.persist} />
+              <RouteResults key={activeAnalysisId} trip={submittedTrip} onBack={() => { setSubmittedTrip(null); if (savedAnalysis) setShowHistory(true); setSavedAnalysis(null); }} savedAnalysis={savedAnalysis} analysisId={activeAnalysisId} onAutoSave={history.persist} />
             </Suspense>
           ) : (
             <PlannerHome form={planner.form} geocoding={planner.geocoding} locationError={planner.locationError}

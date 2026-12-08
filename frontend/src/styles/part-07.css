@@ -100,60 +100,126 @@
 
 .weather-progress-error { margin: 16px 0; padding: 12px 16px; border: 1px solid #e6c7c3; border-radius: 8px; background: #fff3f1; color: #8a342b; }
 
-.weather-loading-overlay {
-  position: fixed;
+/* Non-blocking forecast progress: keep routes and map visible while weather arrives. */
+.weather-progress-panel {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 16px 0;
+  padding: 14px 18px;
+  border: 1px solid #dce5ec;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #1f2937;
+}
+.weather-progress-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #e8f1f8;
+  color: #376b8c;
+  font-size: 20px;
+}
+.weather-progress-content { flex: 1; min-width: 0; }
+.weather-progress-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.weather-progress-heading strong { font-weight: 650; }
+.weather-progress-heading span { color: #64748b; font-size: 12px; white-space: nowrap; }
+.weather-progress-track {
+  height: 4px;
+  margin: 8px 0 7px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #e2e8f0;
+}
+.weather-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #4c829f;
+  transition: width 240ms ease;
+}
+.weather-progress-content p { margin: 0; color: #64748b; font-size: 12px; line-height: 1.45; }
+.weather-progress-live {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border: 1px solid #cbdde8;
+  border-radius: 6px;
+  color: #476f86;
+  font-size: 11px;
+  font-weight: 600;
+}
+@media (max-width: 600px) {
+  .weather-progress-panel { align-items: flex-start; padding: 12px; gap: 10px; }
+  .weather-progress-icon { width: 34px; height: 34px; flex-basis: 34px; }
+  .weather-progress-heading { flex-direction: column; gap: 2px; }
+  .weather-progress-live { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .weather-progress-track span { transition: none; }
+}
+
+/* Calm, practical progress overlay: neutral surfaces, restrained motion, no glow or gradients. */
+.route-results-stage { position: relative; min-height: 520px; }
+.route-results-stage.is-calculating { min-height: 560px; }
+.route-calculation-overlay {
+  position: absolute;
+  z-index: 20;
   inset: 0;
-  z-index: 2000;
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(10, 16, 26, 0.72);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background: rgba(243, 245, 247, 0.58);
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
 }
-.weather-loading-panel {
+.route-calculation-card {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: min(100%, 440px);
-  padding: 36px 32px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 18px;
-  background: #172333;
-  color: #f5f8fc;
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
-  text-align: center;
+  align-items: flex-start;
+  gap: 16px;
+  width: min(100%, 470px);
+  padding: 24px;
+  border: 1px solid #d7dde3;
+  border-radius: 10px;
+  background: #fff;
+  color: #263445;
+  box-shadow: 0 8px 28px rgba(25, 38, 52, 0.12);
 }
-.weather-loading-spinner {
-  width: 54px;
-  height: 54px;
-  margin-bottom: 24px;
-  border: 4px solid rgba(255, 255, 255, 0.18);
-  border-top-color: #8fc7ff;
-  border-right-color: #8fc7ff;
+.route-calculation-spinner {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  border: 2px solid #d7e0e8;
+  border-top-color: #426987;
   border-radius: 50%;
-  animation: weather-loading-spin 0.85s linear infinite;
+  animation: route-calculation-spin 0.9s linear infinite;
 }
-.weather-loading-panel h2 {
-  margin: 0 0 12px;
-  color: inherit;
-  font-size: clamp(22px, 4vw, 28px);
-  font-weight: 650;
-}
-.weather-loading-panel p {
-  margin: 0;
-  color: #d2dce8;
-  font-size: 15px;
-  line-height: 1.6;
-}
-.weather-loading-footnote {
-  margin-top: 20px;
-  color: #9fb0c3;
-  font-size: 12px;
-}
-@keyframes weather-loading-spin {
-  to { transform: rotate(360deg); }
+.route-calculation-copy { flex: 1; min-width: 0; }
+.route-calculation-copy h2 { margin: 0 0 7px; color: #263445; font-size: 17px; font-weight: 650; line-height: 1.35; }
+.route-calculation-copy p { margin: 0; color: #657386; font-size: 13px; line-height: 1.55; }
+.route-calculation-progress { height: 5px; margin: 16px 0 10px; overflow: hidden; border-radius: 4px; background: #e9edf1; }
+.route-calculation-progress span { display: block; height: 100%; border-radius: inherit; background: #587d9a; transition: width 300ms ease; }
+.route-calculation-footnote { color: #8490a0; font-size: 11px; line-height: 1.45; }
+@keyframes route-calculation-spin { to { transform: rotate(360deg); } }
+@media (max-width: 600px) {
+  .route-results-stage, .route-results-stage.is-calculating { min-height: 680px; }
+  .route-calculation-overlay { padding: 12px; }
+  .route-calculation-card { padding: 18px; gap: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .weather-loading-spinner { animation-duration: 2.5s; }
+  .route-calculation-spinner { animation-duration: 2.5s; }
+  .route-calculation-progress span { transition: none; }
 }
+.route-loading.is-loading { position: relative; gap: 12px; padding: 28px; border-radius: 10px; }
+.route-loading-spinner { width: 24px; height: 24px; border: 2px solid #d7e0e8; border-top-color: #426987; border-radius: 50%; animation: route-calculation-spin 0.9s linear infinite; }
+.route-loading.is-loading h1.ant-typography { margin: 0; color: #263445; font-size: 22px; }
+.route-loading.is-loading .ant-typography-secondary { max-width: 560px; font-size: 14px; line-height: 1.6; }

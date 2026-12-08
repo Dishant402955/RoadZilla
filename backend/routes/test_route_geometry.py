@@ -1,4 +1,5 @@
 from django.test import TestCase
+from unittest.mock import patch
 from .geoapify_routing import RoutingProviderError, normalize_geoapify_response, _routes_are_same_path, _checkpoint_difference_ratio, _routes_have_checkpoint_difference
 from .test_helpers import feature
 
@@ -48,3 +49,18 @@ class GeoapifyResponseTests(TestCase):
             alternate = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36.5], [-98, 37.8]]}
             self.assertGreaterEqual(_checkpoint_difference_ratio(alternate, base, 25), 0.50)
             self.assertTrue(_routes_have_checkpoint_difference(alternate, base, 25))
+        def test_one_local_checkpoint_difference_is_not_enough_for_a_distinct_route(self):
+            route = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36], [-98, 37]]}
+            other = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36], [-98, 37]]}
+            with patch("routes.route_diversity._checkpoint_positions", return_value=[[0, 0]] * 10), patch(
+                "routes.route_diversity._checkpoint_difference_count", side_effect=[1, 1]
+            ):
+                self.assertFalse(_routes_have_checkpoint_difference(route, other, 25))
+
+        def test_multiple_checkpoint_differences_qualify_a_distinct_route(self):
+            route = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36], [-98, 37]]}
+            other = {"distanceMiles": 250, "coordinates": [[-100, 35], [-99, 36], [-98, 37]]}
+            with patch("routes.route_diversity._checkpoint_positions", return_value=[[0, 0]] * 10), patch(
+                "routes.route_diversity._checkpoint_difference_count", side_effect=[2, 2]
+            ):
+                self.assertTrue(_routes_have_checkpoint_difference(route, other, 25))

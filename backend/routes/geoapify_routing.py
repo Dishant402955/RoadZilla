@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, Callable
 
 from .routing_errors import RoutingConfigurationError, RoutingProviderError, RoutingTimeoutError, RoutingRateLimitError
 from .route_normalization import normalize_geoapify_response
-from .route_selection import find_distinct_truck_routes, ROUTE_TYPES, TARGET_ROUTE_COUNT, MAX_LOCATION_ALTERNATIVES
+from .route_selection import find_distinct_truck_routes, TARGET_ROUTE_COUNT
 from .route_geometry import (
     CHECKPOINT_MATCH_RADIUS_METERS,
     _route_coordinates,
@@ -56,7 +56,7 @@ HEAVY_TRUCK_MAX_WEIGHT_KG = 40_000
 
 
 
-def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
+def calculate_truck_routes(request_data: dict[str, Any], on_route: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     api_key = os.environ.get("GEOAPIFY_API_KEY", "").strip()
     if not api_key:
         raise RoutingConfigurationError("GEOAPIFY_API_KEY is not configured in the backend environment.")
@@ -84,7 +84,7 @@ def calculate_truck_routes(request_data: dict[str, Any]) -> dict[str, Any]:
     checkpoint_interval = float(request_data.get("checkpointMiles", 25))
     if checkpoint_interval not in (10.0, 25.0, 50.0):
         checkpoint_interval = 25.0
-    routes, errors = find_distinct_truck_routes(waypoints, api_key, checkpoint_interval)
+    routes, errors = find_distinct_truck_routes(waypoints, api_key, checkpoint_interval, on_route=on_route)
 
     if len(routes) < TARGET_ROUTE_COUNT:
         for error_type in (RoutingConfigurationError, RoutingRateLimitError, RoutingTimeoutError):

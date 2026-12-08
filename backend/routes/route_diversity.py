@@ -1,6 +1,7 @@
 """Road-corridor uniqueness checks based on mileage-spaced checkpoints."""
 from __future__ import annotations
 from typing import Any
+import math
 from .route_measurements import _point_at_fraction, _resample_route, _point_to_segment_meters, _haversine_meters
 
 CHECKPOINT_MATCH_RADIUS_METERS = 4_828.0  # 3 miles
@@ -61,10 +62,22 @@ def _checkpoint_difference_count(route: dict[str, Any], other: dict[str, Any], i
 def _routes_have_checkpoint_difference(
     route: dict[str, Any], other: dict[str, Any], interval_miles: float,
 ) -> bool:
-    """Use actual checkpoint counts, not a fixed percentage that forces detours."""
+    """Require multiple separated checkpoints outside the other road corridor.
+
+    A single differing sample can be caused by a small interchange or local
+    connector and is not enough to call two long routes distinct. Require at
+    least two differing checkpoints in both directions, plus a modest fraction
+    of each route's samples. This adapts to short trips and checkpoint spacing.
+    """
+    route_checkpoints = _checkpoint_positions(route, interval_miles)
+    other_checkpoints = _checkpoint_positions(other, interval_miles)
+    if len(route_checkpoints) < 2 or len(other_checkpoints) < 2:
+        return False
+    route_required = max(2, math.ceil(len(route_checkpoints) * 0.15))
+    other_required = max(2, math.ceil(len(other_checkpoints) * 0.15))
     return (
-        _checkpoint_difference_count(route, other, interval_miles) >= 1
-        and _checkpoint_difference_count(other, route, interval_miles) >= 1
+        _checkpoint_difference_count(route, other, interval_miles) >= route_required
+        and _checkpoint_difference_count(other, route, interval_miles) >= other_required
     )
 
 
