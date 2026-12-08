@@ -55,9 +55,15 @@ The exact deployment configuration and provider limits depend on the configured 
 
 ## 5. Route discovery
 
-The backend uses Geoapify's `heavy_truck` routing profile and provider strategies/route-corridor avoidance to seek three distinct route options. Route selection favors a sensible short route first, then explores alternatives and checks route difference rather than simply accepting the first three responses.
+The backend uses Geoapify's `heavy_truck` routing profile and bounded provider strategies/route-corridor avoidance to seek three distinct route options:
 
-Route discovery is bounded to limit latency and API-credit consumption. If the routing provider cannot return enough sufficiently distinct truck routes, the application should report that condition rather than inventing route geometry or presenting near-identical routes as meaningfully different.
+- **Route 1:** request the provider's shortest truck route first (balanced is a fallback if the short strategy fails).
+- **Route 2:** request five truck-friendly strategies concurrently and select the shortest candidate that passes the route-difference checks. If those strategies converge, additional bounded requests avoid spaced points along Route 1.
+- **Route 3:** calculate geographic midpoints between Routes 1 and 2 at several shared progress fractions. Concurrent provider requests route through single or paired gap waypoints while avoiding points on the existing corridors. A limited set of ordinary/avoidance requests is retained as fallback.
+
+Route difference is checked using mileage-spaced checkpoints and distance to the other route's road geometry, not just provider strategy labels. The standard distinctness check requires at least two differing checkpoints and 15% divergence in both directions; gap-targeted candidates use a relaxed 5% in both directions, still requiring at least two differing checkpoints. Route 3 candidates are limited to at most 1.8 times the shortest selected route and are scored for divergence, with a preference for qualifying gap-targeted candidates. Route requests run concurrently with a maximum of five provider calls in flight for a search phase and a bounded budget of up to nine Route 3 probes.
+
+Route discovery is bounded to limit latency and API-credit consumption. Gap waypoints are routing targets, not a guarantee that the provider will return a road through that exact visual gap. If the routing provider cannot return enough sufficiently distinct truck routes, the application should report that condition rather than inventing route geometry or presenting near-identical routes as meaningfully different.
 
 Geoapify's configured truck profile has provider-defined vehicle assumptions. RoadZilla does not model every vehicle-specific restriction such as exact dimensions, axle configuration, or axle loads. A route response is not a guarantee of legal access or safety for a particular truck.
 
@@ -95,12 +101,15 @@ Wind gusts are used when available; otherwise sustained wind is used. The strict
 
 Routes are ranked lexicographically in this order:
 
-1. Fewest Severe-risk miles (including No Travel risk in the most restrictive risk-mile category, as implemented by the analysis layer).
-2. Fewest High-risk miles.
-3. Lowest average risk.
-4. Shortest estimated travel time.
+1. Fewest observed Severe/No Travel miles.
+2. Fewest observed High-risk miles.
+3. Fewest miles with unknown weather.
+4. Lowest average observed risk score.
+5. Shortest estimated driving time.
 
-This means a route with fewer higher-risk miles can rank ahead of a faster route. Missing weather remains unknown and is tracked separately from safe weather so incomplete coverage is not silently rewarded.
+Severe and No Travel miles are combined for the first ranking criterion; High-risk miles are counted separately. Average risk is calculated only over weather-covered miles. Unknown weather remains a separate penalty and is never treated as Low. A recommendation is still returned when routes exist, including when weather coverage is partial; the ranking status identifies partial coverage.
+
+This means a route with fewer observed higher-risk miles or less unknown coverage can rank ahead of a faster route. The recommendation is a transparent prototype comparison, not a certified safety determination.
 
 ## 9. Map and heatmap
 
