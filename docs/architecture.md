@@ -6,23 +6,155 @@ RoadZilla is a weather-aware truck route comparison prototype. A driver enters a
 
 RoadZilla is a decision-support prototype, not certified truck navigation or an official road-closure service. Drivers must verify vehicle restrictions, road conditions, and official advisories before travel.
 
-## 2. High-level architecture
+## 2. System architecture
+
+The diagrams below separate the **deployment boundary**, **application components**, and **external providers**. RoadZilla has two Vercel services: the React/Vite frontend and the Django backend. The browser calls Django through the `/api/*` rewrite. Open-Meteo geocoding and OpenFreeMap map tiles/styles are browser-side requests; Geoapify routing/reverse geocoding and Open-Meteo checkpoint weather are backend-side requests.
+
+### 2.1 Deployment and service boundaries
 
 ```mermaid
-flowchart LR
-    Driver[Truck driver] --> UI[React + TypeScript UI]
-    UI --> Map[MapLibre map and route overlays]
-    UI --> API[Django REST API]
-    API --> Geo[Geoapify routing and geocoding]
-    API --> Weather[Open-Meteo forecast / historical forecast]
-    API --> Analysis[Checkpoint ETA, weather risk, load rules, route ranking]
-    Analysis --> API
-    API --> UI
-    UI --> LocalDB[Browser IndexedDB trip history]
-    Tiles[OpenFreeMap map tiles/style] --> Map
+flowchart TB
+    Driver[Driver]
+    subgraph Browser[User browser]
+        UI[RoadZilla React app<br/>Trip form and planner state]
+        Map[MapLibre map<br/>Routes, checkpoints, risk overlay]
+        Local[IndexedDB<br/>Saved analyses on this browser]
+    end
+
+    subgraph Vercel[Vercel deployment]
+        Frontend[Vite frontend service<br/>Serves React app and static assets]
+        Rewrite[Routing rewrite<br/>/api/* to backend, /* to frontend]
+        Backend[Django service<br/>Django REST Framework API]
+    end
+
+    subgraph Providers[External third-party services]
+        Geo[Geoapify Routing API<br/>heavy_truck route alternatives]
+        GeoReverse[Geoapify Reverse Geocoding API<br/>Optional checkpoint locality names]
+        MeteoGeo[Open-Meteo Geocoding API<br/>Place name to coordinates]
+        MeteoWeather[Open-Meteo Forecast API<br/>Hourly checkpoint weather]
+        MeteoArchive[Open-Meteo Historical Forecast API<br/>Archived forecast for past departure times]
+        Tiles[OpenFreeMap<br/>Map style and vector tiles]
+    end
+
+    Driver --> UI
+    UI --> Frontend
+    Frontend --> UI
+    UI -->|/api/* requests and SSE stream| Rewrite
+    Rewrite --> Backend
+    Backend -->|Truck route requests; backend API key| Geo
+    Geo -->|Route geometry and duration| Backend
+    Backend -->|Reverse geocode checkpoint coordinates; same backend key| GeoReverse
+    GeoReverse -->|Nearby locality and region names| Backend
+    Backend -->|Forecast requests; no Open-Meteo key| MeteoWeather
+    Backend -->|Past forecast requests; no Open-Meteo key| MeteoArchive
+    MeteoWeather --> Backend
+    MeteoArchive --> Backend
+    Backend -->|Route/weather results| Rewrite
+    Rewrite -->|JSON or Server-Sent Events| UI
+    UI -->|Location search directly from browser| MeteoGeo
+    MeteoGeo -->|Names and coordinates| UI
+    Map -->|Style and map tile requests| Tiles
+    Tiles --> Map
+    UI -->|Save/load completed trip| Local
+    Local --> UI
 ```
 
-The frontend owns trip entry, progressive route/weather presentation, map rendering, forecast-time interaction, and browser-local trip history. The Django backend validates requests, calls external providers, processes route geometry, schedules route weather independently, computes checkpoint risk and route summaries, and streams results to the frontend. Provider credentials remain on the backend.
+**Deployment notes:** Vercel hosts the frontend and backend as separate services. Its rewrite sends `/api/*` to Django and other paths to the frontend. `GEOAPIFY_API_KEY` is configured only in the backend environment and is used for truck routing and optional checkpoint reverse geocoding. Open-Meteo's public forecast/geocoding endpoints used here do not require a key. Map style and tile requests are made by MapLibre in the browser. Django has a default SQLite configuration, but route analyses are not stored in a backend database; saved analyses live in browser IndexedDB.
+
+### 2.2 Application components and request/data flow
+
+```mermaid
+flowchart TB
+    subgraph Frontend[Frontend - React and TypeScript]
+        Form[Trip form components<br/>Origin, destination, departure, load, interval]
+        Planner[Planner state and orchestration<br/>useTripPlanner / PlannerHome]
+        GeoSearch[Location autocomplete<br/>Open-Meteo geocoding client]
+        APIClient[Route API client<br/>JSON requests and SSE event reader]
+        Results[Route results UI<br/>Route cards, notices, recommendation]
+        MapUI[Map components<br/>MapLibre routes, checkpoints, endpoints]
+        Timeline[Forecast timeline<br/>0-48 hour selection and heatmap update]
+        Saved[Saved analyses<br/>Dexie.js over browser IndexedDB]
+    end
+
+    subgraph Backend[Django backend - Django REST Framework]
+        Views[HTTP endpoint layer<br/>Validate response and stream events]
+        Validation[Request validation<br/>Normalize trip and saved route input]
+        RouteDiscovery[Route discovery coordinator<br/>Concurrent provider strategies and route diversity]
+        GeoClient[Geoapify client<br/>Build provider request and handle errors]
+        Geometry[Geometry pipeline<br/>Normalize, measure, checkpoint, compare routes]
+        WeatherOrch[Weather enrichment<br/>Checkpoint creation and batch scheduling]
+        ETA[Arrival-time estimator<br/>Route duration distributed by distance]
+        Timezone[Timezone resolution<br/>timezonefinder and UTC matching]
+        WeatherClient[Open-Meteo weather client<br/>Forecast/archive request and cache]
+        Risk[Weather and cargo risk engine<br/>Wind, rain, snow and load thresholds]
+        Rank[Route summary and ranking<br/>Severe, High, unknown, average risk, duration]
+        Cache[(Django local-memory cache<br/>Weather 30 min; place names 7 days)]
+    end
+
+    GeoSearch -->|Coordinates| Form
+    Form --> Planner
+    Planner --> APIClient
+    APIClient -->|POST /api/routes/stream/| Views
+    APIClient -.->|Other endpoints: /routes/, /routes/geometry/, /weather/refresh/, /health/| Views
+    Views --> Validation
+    Validation --> RouteDiscovery
+    RouteDiscovery --> GeoClient
+    GeoClient -->|Truck routing request| Geoapify[(Geoapify Routing API)]
+    GeoReverse[(Geoapify Reverse Geocoding API)]
+    Geoapify -->|Candidate route geometry and duration| GeoClient
+    WeatherOrch -->|Optional checkpoint locality lookup| GeoReverse
+    GeoReverse -->|Locality names; cached for 7 days| WeatherOrch
+    GeoClient --> Geometry
+    Geometry -->|Accepted route geometry| Views
+    Views -->|route SSE event| APIClient
+    Geometry --> WeatherOrch
+    WeatherOrch --> ETA
+    WeatherOrch --> Timezone
+    ETA --> WeatherOrch
+    Timezone --> WeatherOrch
+    WeatherOrch --> WeatherClient
+    WeatherClient -->|Forecast request| MeteoForecast[(Open-Meteo Forecast API)]
+    MeteoForecast -->|Hourly forecast| WeatherClient
+    WeatherClient -->|Past forecast request| MeteoHistorical[(Open-Meteo Historical Forecast API)]
+    MeteoHistorical -->|Archived hourly forecast| WeatherClient
+    WeatherClient <--> Cache
+    WeatherClient --> Risk
+    Risk --> Rank
+    Rank --> Views
+    WeatherOrch -->|weather SSE event per route| Views
+    Views -->|weather and complete SSE events| APIClient
+    APIClient --> Results
+    APIClient --> MapUI
+    Results --> Timeline
+    Timeline --> MapUI
+    Planner --> Saved
+    Saved --> Planner
+```
+
+### 2.3 Component responsibilities
+
+| Component | Responsibility |
+|---|---|
+| Trip form and planner state | Collect trip inputs and coordinate the planning UI state. |
+| Location autocomplete | Search place names using Open-Meteo Geocoding API directly from the browser; return selected coordinates to the trip form. |
+| Route API client | Send trip requests to Django, read progressive Server-Sent Events (SSE), and update route/weather state as events arrive. |
+| Route results UI | Present route cards, warnings, risk summaries, and the recommended option. |
+| MapLibre components | Render provider route geometry, selected route, endpoints, checkpoints, risk markers, and the corridor heatmap. |
+| Forecast timeline | Select a forecast hour in the 0–48-hour view and update the visible checkpoint weather/risk layer. |
+| Saved analyses | Store and retrieve completed analyses in browser IndexedDB through Dexie.js; no cross-device sync. |
+| Django endpoint layer | Expose health, route, geometry, progressive stream, and saved-route weather-refresh endpoints. |
+| Request validation | Validate and normalize trip inputs, departure time, cargo weight, checkpoint spacing, and saved route geometry. |
+| Route discovery | Run bounded Geoapify route strategies concurrently and seek distinct truck-route alternatives. |
+| Geometry pipeline | Normalize provider geometry, measure route distance/duration, evaluate route diversity, and prepare checkpoints. |
+| Weather enrichment | Build checkpoint shells, estimate arrival times, group checkpoint weather requests, and attach returned weather. |
+| Timezone/ETA components | Resolve the origin's timezone with timezonefinder and estimate checkpoint arrival from route duration and distance. |
+| Weather client/cache | Query Open-Meteo forecast or historical-forecast endpoints; reuse cached coordinate-level responses. |
+| Risk engine | Classify checkpoint weather and apply the specified cargo-weight adjustments. |
+| Route ranking | Summarize risk miles and rank alternatives using the documented priority order. |
+| Vercel | Host frontend and backend services and route `/api/*` requests to Django. |
+| Geoapify | External truck-routing and reverse-geocoding provider; requires `GEOAPIFY_API_KEY` on the backend. |
+| Open-Meteo | External geocoding and weather provider; public endpoints used by this project require no API key. |
+| OpenFreeMap | External map style/vector-tile provider used by MapLibre in the browser. |
 
 ## 3. Technology and services
 
@@ -34,6 +166,7 @@ The frontend owns trip entry, progressive route/weather presentation, map render
 | Browser storage | IndexedDB via Dexie.js | Saved analyses on the current browser/device |
 | Backend | Python, Django, Django REST Framework | Validation, provider integration, analysis API |
 | Truck routing | Geoapify Routing API, `heavy_truck` profile | Route alternatives and route geometry |
+| Checkpoint place names | Geoapify Reverse Geocoding API | Optional nearby locality names for checkpoint display |
 | Geocoding | Open-Meteo Geocoding API | Convert location text into coordinates |
 | Weather | Open-Meteo Forecast and Historical Forecast APIs | Hourly weather values for checkpoint coordinates |
 | Source/deployment | GitHub, Vercel | Source control and hosted frontend/backend |
@@ -44,7 +177,7 @@ The exact deployment configuration and provider limits depend on the configured 
 
 1. The driver enters trip details and selects a checkpoint interval of 10, 25, or 50 miles.
 2. The frontend sends the trip request to Django.
-3. The backend validates values and geocodes origin and destination as needed.
+3. The frontend resolves origin and destination text through Open-Meteo Geocoding and sends coordinates; the backend validates the trip and resolves the origin timezone.
 4. Route discovery queries Geoapify using truck routing and bounded route-diversity strategies. Candidates are normalized and checked for meaningful geometric/checkpoint differences; provider-returned geometry is used rather than fabricated paths.
 5. When a route is accepted, its route event is emitted to the frontend and its weather analysis starts independently. Route discovery and per-route weather work are concurrent and bounded, so a slow weather response for one route should not hold back other route geometry.
 6. Each route is divided into checkpoints at the selected distance interval. The final endpoint is included where applicable.
