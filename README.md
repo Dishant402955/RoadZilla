@@ -99,8 +99,6 @@ When the backend is running at a different address, set `VITE_API_BASE_URL` in `
 ## Documentation
 
 - [System Architecture](docs/architecture.md)
-- [Execution Plan](docs/execution-plan.md)
-- [Component Library Guide](docs/component-library.md)
 
 ## Project scope
 

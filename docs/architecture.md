@@ -1,95 +1,79 @@
-# RoadZilla Architecture
+# RoadZilla: System Architecture
 
-## Overview
+## 1. Purpose
 
-RoadZilla helps truck drivers compare routes based on weather conditions, cargo weight, and estimated travel time.
+RoadZilla is a weather-aware truck route comparison prototype. A driver enters an origin, destination, departure date/time, cargo weight, and checkpoint interval. The application obtains truck-routing alternatives, samples forecast weather along each route at estimated arrival times, applies weather and load risk rules, and recommends a route using the required priority order.
 
-The application generates route alternatives, analyzes weather along each route, applies load-specific risk rules, and recommends the safest practical route.
+RoadZilla is a decision-support prototype, not certified truck navigation or an official road-closure service. Drivers must verify vehicle restrictions, road conditions, and official advisories before travel.
 
-## Technology Stack
+## 2. High-level architecture
 
-### Frontend
-- React
-- TypeScript
-- Vite
-- Ant Design
-- MapLibre GL JS
-- OpenFreeMap
-- IndexedDB with Dexie.js
+```mermaid
+flowchart LR
+    Driver[Truck driver] --> UI[React + TypeScript UI]
+    UI --> Map[MapLibre map and route overlays]
+    UI --> API[Django REST API]
+    API --> Geo[Geoapify routing and geocoding]
+    API --> Weather[Open-Meteo forecast / historical forecast]
+    API --> Analysis[Checkpoint ETA, weather risk, load rules, route ranking]
+    Analysis --> API
+    API --> UI
+    UI --> LocalDB[Browser IndexedDB trip history]
+    Tiles[OpenFreeMap map tiles/style] --> Map
+```
 
-### Backend
-- Python
-- Django
-- Django REST Framework
+The frontend owns trip entry, progressive route/weather presentation, map rendering, forecast-time interaction, and browser-local trip history. The Django backend validates requests, calls external providers, processes route geometry, schedules route weather independently, computes checkpoint risk and route summaries, and streams results to the frontend. Provider credentials remain on the backend.
 
-### External APIs
-- Geoapify Routing API (`heavy_truck` profile and route preferences)
-- Open-Meteo Geocoding API
-- Open-Meteo Forecast API
+## 3. Technology and services
 
-### Hosting
-- Vercel for the frontend
-- Vercel for the Django backend
-- GitHub for source control
+| Layer | Technology / service | Responsibility |
+|---|---|---|
+| Frontend | React, TypeScript, Vite | UI and client-side application |
+| UI components | Ant Design | Inputs, controls, layout components |
+| Mapping | MapLibre GL JS, OpenFreeMap | Map, route geometry, checkpoints and overlays |
+| Browser storage | IndexedDB via Dexie.js | Saved analyses on the current browser/device |
+| Backend | Python, Django, Django REST Framework | Validation, provider integration, analysis API |
+| Truck routing | Geoapify Routing API, `heavy_truck` profile | Route alternatives and route geometry |
+| Geocoding | Open-Meteo Geocoding API | Convert location text into coordinates |
+| Weather | Open-Meteo Forecast and Historical Forecast APIs | Hourly weather values for checkpoint coordinates |
+| Source/deployment | GitHub, Vercel | Source control and hosted frontend/backend |
 
-## System Architecture
+The exact deployment configuration and provider limits depend on the configured hosting projects and API accounts.
 
-The frontend handles user interaction and map visualization. Django validates trip input, retrieves truck routes from Geoapify, creates route checkpoints, estimates checkpoint arrival times, and enriches them with Open-Meteo hourly weather and weather-only risk. Cargo-specific risk adjustment, risk-mile summaries, and route recommendation are implemented in the route analysis layer.
+## 4. Request and processing flow
 
-The backend communicates with Geoapify and Open-Meteo. It returns normalized route geometry, distance, duration, vehicle-profile metadata, provider notices, checkpoint coordinates and estimated arrival times, hourly weather values, and weather-only risk. Missing weather is marked unavailable. Raw hourly responses are cached by rounded coordinate and forecast/archive window for 30 minutes in Django local-memory cache; cache entries are process-local and expire automatically.
+1. The driver enters trip details and selects a checkpoint interval of 10, 25, or 50 miles.
+2. The frontend sends the trip request to Django.
+3. The backend validates values and geocodes origin and destination as needed.
+4. Route discovery queries Geoapify using truck routing and bounded route-diversity strategies. Candidates are normalized and checked for meaningful geometric/checkpoint differences; provider-returned geometry is used rather than fabricated paths.
+5. When a route is accepted, its route event is emitted to the frontend and its weather analysis starts independently. Route discovery and per-route weather work are concurrent and bounded, so a slow weather response for one route should not hold back other route geometry.
+6. Each route is divided into checkpoints at the selected distance interval. The final endpoint is included where applicable.
+7. The backend estimates each checkpoint's arrival time by distributing the provider's route duration proportionally over route distance. This is an approximation, not traffic-aware navigation.
+8. Weather requests for checkpoint coordinates are grouped into bounded batches. The backend selects hourly weather near the checkpoint's estimated arrival time and normalizes values to the units used by the risk rules.
+9. Weather thresholds and cargo-weight adjustments determine the checkpoint risk. Route risk-mile summaries and ranking are calculated from the checkpoint results.
+10. The frontend displays routes, checkpoint details, risk summaries, recommendation, and forecast-time heatmap. Weather events may arrive after route geometry and may arrive in a different order for different routes.
 
-## External APIs
+## 5. Route discovery
 
-### Geoapify Routing API
+The backend uses Geoapify's `heavy_truck` routing profile and provider strategies/route-corridor avoidance to seek three distinct route options. Route selection favors a sensible short route first, then explores alternatives and checks route difference rather than simply accepting the first three responses.
 
-The Django backend calls Geoapify's Routing API with `mode=heavy_truck`. It requests six standard strategies (balanced, short, less-maneuvers, and toll/ferry/highway avoidance), normalizes GeoJSON geometry, distance, and travel time, and compares routes using equally spaced samples along their full geometry. A candidate must differ across a substantial part of the journey; a small local detour is not accepted as a separate route. If the first strategies overlap, the backend probes bounded alternatives using multiple location barriers along existing route corridors. Checkpoint comparison uses the selected 10/25/50-mile interval. Instead of a fixed percentage, a route pair needs at least one distinct checkpoint in each direction, while full-path geometry deduplication remains the primary protection against near-identical routes. This lets the provider choose practical roads rather than forcing long detours. The backend probes up to 60 bounded corridor-avoidance requests in batches of six, stopping early when three routes pass; it returns a clear error rather than near-duplicates if the network/provider cannot satisfy the threshold. The attempt budget is bounded because each request consumes provider credits.
+Route discovery is bounded to limit latency and API-credit consumption. If the routing provider cannot return enough sufficiently distinct truck routes, the application should report that condition rather than inventing route geometry or presenting near-identical routes as meaningfully different.
 
-The key is read from the backend environment (`GEOAPIFY_API_KEY`) and is never exposed to Vite. Geoapify's fixed heavy-truck profile supports up to 40 metric tonnes and 4.1 m height; the integration does not apply exact custom width, length, axle load, or axle-count restrictions. The backend estimates current vehicle weight from the configured empty weight plus cargo payload and rejects estimated weight above 40,000 kg.
+Geoapify's configured truck profile has provider-defined vehicle assumptions. RoadZilla does not model every vehicle-specific restriction such as exact dimensions, axle configuration, or axle loads. A route response is not a guarantee of legal access or safety for a particular truck.
 
-Geoapify route strategies are separate API calls and consume credits. A route response is not a guarantee that every restriction is captured or that the route is safe/legal for a specific truck. Verify actual vehicle details and restrictions before driving.
+## 6. Weather checkpoints and timing
 
-### Open-Meteo
+Checkpoint spacing is configurable at 10, 25, or 50 miles. Each checkpoint records its route-relative distance and coordinates, estimated arrival time, available hourly weather, and risk classification.
 
-Used to obtain weather forecasts for route checkpoints.
+Checkpoint ETA is estimated from the routing provider's total duration and the checkpoint's proportional distance along the route. This does not account for traffic evolution, stops, changing speed, or local road conditions.
 
-The backend requests hourly weather at checkpoint coordinates and selects the nearest hourly value to each estimated arrival time. Forecasts use the Forecast API for up to 16 days; past dates use the Historical Forecast API where available (coverage from 2022). Locations are batched in groups of up to 25. Units are normalized to °F, mph, inches/hour, and percent.
+Weather is selected for the estimated arrival time, not merely the trip departure time. Forecast data may be unavailable for a requested date/location; unavailable data is represented as unknown and must not be treated as Low risk.
 
-Raw hourly responses are cached per rounded coordinate and forecast/archive window for 30 minutes using Django local-memory cache. Missing or out-of-window weather is marked unavailable rather than treated as safe.
+Hourly weather responses are cached using Django's local-memory cache for a limited period. This cache is process-local and is not shared across backend instances.
 
-### MapLibre and OpenFreeMap
+## 7. Weather and cargo risk
 
-MapLibre GL JS renders the interactive map.
-
-OpenFreeMap provides the map style and tiles. RoadZilla displays route geometry, checkpoints, risk markers, and a translucent corridor risk heatmap in an SVG overlay. Heat colors are interpolated between checkpoint risk values and follow the route geometry; the selected route is emphasized. The 0–48-hour slider changes the checkpoint forecast values feeding the overlay. Gray denotes unavailable weather. This is a checkpoint-derived risk visualization, not a gridded radar/weather map.
-
-## Route Analysis
-
-A route analysis request follows these steps:
-
-1. Validate the trip details.
-2. Geocode the origin and destination.
-3. Request route alternatives.
-4. Process route geometry.
-5. Generate checkpoints at the selected interval (implemented).
-6. Estimate arrival time proportionally by route distance and provider duration (implemented; approximate).
-7. Fetch and normalize hourly weather at checkpoints (implemented; missing values remain unavailable).
-8. Apply weather threshold screening and cargo-specific adjustments (implemented).
-9. Calculate risk-mile summaries, keeping missing weather unknown (implemented).
-10. Rank routes and return a recommendation using available weather/coverage (implemented).
-
-## Checkpoints and ETA
-
-Checkpoints are placed along the route at the selected interval:
-
-- 10 miles
-- 25 miles
-- 50 miles
-
-Each checkpoint contains its location, distance from the route start, estimated arrival time, weather data, and risk category.
-
-The ETA calculation distributes the route's estimated duration proportionally by distance. This is an approximation and does not fully account for traffic changes, stops, or varying speeds.
-
-## Weather Risk Rules
+The highest applicable risk from wind, rain, snow, and cargo adjustment is assigned to each checkpoint.
 
 | Risk | Wind | Rain | Snow |
 |---|---:|---:|---:|
@@ -99,68 +83,63 @@ The ETA calculation distributes the route's estimated duration proportionally by
 | Severe | 45–54 mph | 0.50–1.00 in/hr | 2.0–3.0 in/hr |
 | No Travel | ≥55 mph | >1.00 in/hr | >3.0 in/hr |
 
-### Load-specific rules
+Cargo-weight adjustments:
 
-- Wind ≥55 mph: No Travel for any load.
-- Wind 45–54 mph and load >30,000 lb: No Travel.
-- Wind 35–44 mph and load >40,000 lb: Severe.
+- Wind at or above 55 mph: No Travel for every load.
+- Wind from 45–54 mph with cargo over 30,000 lb: No Travel.
+- Wind from 35–44 mph with cargo over 40,000 lb: Severe.
 
-The highest applicable weather and cargo-adjusted risk at a checkpoint is used. Wind gusts are used when available, otherwise sustained wind. Risk-mile summaries are implemented; unavailable weather remains unknown and is not counted as Low.
+Wind gusts are used when available; otherwise sustained wind is used. The stricter applicable weather/load classification is retained. These are screening rules supplied for the project, not validated safety standards.
 
-## Route Recommendation
+## 8. Route recommendation
 
-Routes are ranked using the following priorities:
+Routes are ranked lexicographically in this order:
 
-1. Fewest Severe-risk miles
-2. Fewest High-risk miles
-3. Lowest average risk
-4. Shortest estimated travel time
+1. Fewest Severe-risk miles (including No Travel risk in the most restrictive risk-mile category, as implemented by the analysis layer).
+2. Fewest High-risk miles.
+3. Lowest average risk.
+4. Shortest estimated travel time.
 
-This is a lexicographic ranking. A route with fewer Severe-risk miles ranks higher even if it takes longer.
+This means a route with fewer higher-risk miles can rank ahead of a faster route. Missing weather remains unknown and is tracked separately from safe weather so incomplete coverage is not silently rewarded.
 
-The response includes the recommended route ID and ranking criteria/status. Ranking is a prototype heuristic, not a validated safety model.
+## 9. Map and heatmap
 
-## API Endpoints
+MapLibre renders provider route geometry, route selection, checkpoint markers, risk indicators, and route summaries. The weather heatmap is a corridor visualization derived from checkpoint risk values and route geometry; it is not radar imagery or a full gridded meteorological model.
 
-| Endpoint | Purpose |
-|---|---|
-| `GET /api/health/` | Health check |
-| `GET /api/geocode/` | Location search |
-| `POST /api/routes/` | Generate three truck routes with full-path deduplication and progressive checkpoint-based corridor avoidance, then return checkpoint weather/risk |
-| `POST /api/weather/refresh/` | Refresh weather and cargo-adjusted risk for saved route geometry without rerouting |
-| `GET /api/config/` | Application configuration |
+The forecast slider selects a time within the 0–48-hour view. Checkpoint weather/risk and the corridor overlay update to reflect the selected forecast time. Unavailable weather is shown as unknown rather than as a safe color.
 
-`/api/routes/` returns route geometry, distance, duration, checkpoints, estimated arrival times, hourly weather, cargo-adjusted risk summaries, route ranking, and recommendation. `/api/weather/refresh/` accepts three saved geometries and refreshes their checkpoint weather and ranking without calling Geoapify. This is used when reopening browser-local saved analyses.
+## 10. Frontend state and persistence
 
-## Browser Trip History
+Route geometry and weather/risk results are delivered as separate progressive events. The UI can show accepted route geometry while its weather is still being evaluated, and update route cards/checkpoints when weather results arrive.
 
-Completed analyses are automatically saved in browser IndexedDB using Dexie.js. Users can reopen or delete recent analyses. Reopening preserves saved route geometry and recalculates checkpoint weather/risk only, so old weather is not presented as current. Saved data is specific to the browser/device and does not automatically synchronize.
+Completed analyses are saved in browser IndexedDB using Dexie.js. Saved trips are local to the browser/device and do not automatically synchronize. Reopening a saved analysis retains its saved route geometry and refreshes weather/risk instead of treating old weather as current.
 
-## Deployment
+## 11. Backend API
 
-The React frontend will be deployed to Vercel as a static application.
+| Endpoint | Method | Purpose |
+|---|---|---|
+| `/api/health/` | GET | Backend health check |
+| `/api/routes/` | POST | Non-streaming route analysis endpoint |
+| `/api/routes/geometry/` | POST | Route geometry discovery without weather enrichment |
+| `/api/routes/stream/` | POST | Progressive stream of accepted route geometry, per-route weather, and completion/error events |
+| `/api/weather/refresh/` | POST | Refresh weather/risk for saved route geometry without route discovery |
 
-The Django backend will be deployed to Vercel using its supported Django/Python runtime. Django will remain a conventional application, with Vercel managing the execution environment.
+The frontend's primary progressive workflow uses `/api/routes/stream/`. It emits route events as routes qualify, then weather events as each route's checkpoint weather finishes, followed by a completion event containing the final analysis. Geocoding is performed through the Open-Meteo Geocoding API from the frontend and is not a Django endpoint.
 
-The frontend and backend will be deployed as separate Vercel projects from the same GitHub repository.
+## 12. Deployment and secrets
 
-## External Services and Quotas
+The repository contains the React frontend and Django backend. The root `vercel.json` defines frontend and backend services from their respective `frontend` and `backend` roots, with `/api/*` requests rewritten to Django and other requests served by the frontend. The frontend uses its configured backend API base URL.
 
-- Geoapify Routing API for its fixed heavy_truck profile (API key and daily credits apply)
-- Open-Meteo for geocoding and planned forecasts
-- OpenFreeMap for map tiles
-- GitHub for source control
-- Vercel is the planned hosting target; verify its current Python/Django support and limits before deployment
+Backend-only secrets, including the Geoapify API key and Django secret key, belong in the backend deployment environment. They must not be committed or placed in client-exposed `VITE_` variables. Provider quotas, runtime limits, and deployment support should be checked against the active account and hosting configuration.
 
-Do not assume every provider is free for production use. Check current account plans and quotas before deployment.
+## 13. Known limitations
 
-## Limitations
+- Route alternatives and route diversity depend on provider coverage and responses for the requested trip.
+- The provider's truck profile does not encode every truck's exact dimensions or axle restrictions.
+- Checkpoint arrival times are proportional estimates, not traffic-aware ETAs.
+- Forecasts are not observations of actual future road conditions and may be unavailable.
+- The heatmap is interpolated from checkpoint weather/risk along route geometry, not a complete weather grid.
+- Browser trip history is device/browser-local.
+- The risk and recommendation rules are project heuristics and are not certified safety guidance.
 
-- Weather forecasts are estimates and do not represent live road conditions.
-- Geoapify uses a fixed heavy_truck profile; exact vehicle dimensions and axle loads are not applied. Verify actual restrictions and vehicle details.
-- Geoapify may not provide three truck corridors meeting the checkpoint-based route-difference check for every trip; bounded avoidance attempts are used, then the app errors instead of displaying near-duplicates.
-- ETA estimation is approximate.
-- Browser trip history is not synchronized across devices.
-- Free hosting may have execution limits or cold starts.
-
-RoadZilla provides weather-aware route comparison and does not replace official road restrictions or driver judgment.
+RoadZilla helps compare weather-aware route options; the driver remains responsible for checking official restrictions and conditions.
